@@ -18,10 +18,11 @@ jobs:
         uses: geode-sdk/build-geode-mod@dce36b35e1c3d9d8af92347760b12eba3caf4004
         with:
           path: modern/geode-adapter
-          sdk: v6.1.0
+          sdk: given
           target: Android64
           bindings-ref: 350b544555721063fee9363a3675fc453dfcbb0e
           use-lto: false
+          android-min-sdk: 23
       - name: Check artifact ABI and alignment
         env:
           MOD_OUT: ${{ steps.mod.outputs.build-output }}
