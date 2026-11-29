@@ -16,4 +16,10 @@ public class LegacyCompatibilityTest {
         assertFalse(LegacyCompatibility.isKnown("unknown"));
         assertTrue(LegacyCompatibility.missing(LegacyCompatibility.REQUIRED).isEmpty());
     }
+    @Test public void resolvesFullAndLiteActivities(){
+        assertEquals("com.robtopx.geometryjump.GeometryJump", LegacyCompatibility.activityClass("custom.gdps", "1.81", 20));
+        assertEquals("com.robtopx.geometryjumplite.GeometryDashLite", LegacyCompatibility.activityClass("com.robtopx.geometryjumplite", "1.81", 21));
+        assertNull(LegacyCompatibility.activityClass("custom.gdps", "1.81", 21));
+        assertNull(LegacyCompatibility.activityClass("com.robtopx.geometryjumplite", "1.80", 21));
+    }
 }

@@ -21,9 +21,9 @@ import java.util.zip.*;
 public final class LegacyHostEntry extends Activity {
     static final String TAG="MuchoSDK.Host";
 
-    static final String GAME_CLASS="com.robtopx.geometryjump.GeometryJump";
     static DexClassLoader gameLoader;
     static String sourceApk;
+    static String gameClass;
     private TextView status;
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
@@ -54,18 +54,20 @@ public final class LegacyHostEntry extends Activity {
         if(android.os.Process.is64Bit()||!Arrays.asList(Build.SUPPORTED_ABIS).contains("x86"))throw new IOException("Requires an x86 32-bit process");
         if(pkg==null)throw new IOException("No game selected");
         PackageInfo p=getPackageManager().getPackageInfo(pkg,0);
-        if(p.applicationInfo==null||!"1.81".equals(p.versionName)||p.versionCode!=20)throw new IOException("Expected GD 1.81 / versionCode 20");
+        String activityClass=LegacyCompatibility.activityClass(pkg,p.versionName,p.versionCode);
+        if(p.applicationInfo==null||activityClass==null)throw new IOException("Expected GD 1.81 (20) or GD Lite 1.81 (21)");
         String apk=p.applicationInfo.sourceDir;
         File directory=new File(getCodeCacheDir(),"legacy-host-"+UUID.randomUUID());
         File libs=new File(directory,"lib"), optimized=new File(directory,"opt");
         if((!libs.isDirectory()&&!libs.mkdirs())||(!optimized.isDirectory()&&!optimized.mkdirs()))throw new IOException("Cannot create private game cache");
         File runtimeDex=new File(directory,"game.dex");
+        String fingerprint;
         try(ZipFile z=new ZipFile(apk)){
             ZipEntry engine=z.getEntry("lib/x86/libcocos2dcpp.so");
             if(engine==null)throw new IOException("No x86 Cocos2d engine");
             File engineFile=new File(libs,"libcocos2dcpp.so");
             copy(z.getInputStream(engine),engineFile,128L*1024*1024);
-            String fingerprint=hash(engineFile);
+            fingerprint=hash(engineFile);
             Log.i(TAG,"ENGINE_SHA256: "+fingerprint);
             Set<String> exports=ElfInspector.exported(engineFile,LegacyCompatibility.REQUIRED,true);
             Set<String> missing=LegacyCompatibility.missing(exports);
@@ -94,9 +96,14 @@ public final class LegacyHostEntry extends Activity {
         }
         sourceApk=apk;
         System.setProperty("muchosdk.host.source",apk);
-        gameLoader=new DexClassLoader(runtimeDex.getAbsolutePath(),optimized.getAbsolutePath(),libs.getAbsolutePath(),getClassLoader());
-        Class<?> game=Class.forName(GAME_CLASS,false,gameLoader);
+        System.setProperty("muchosdk.host.mods", LegacyMods.directory(this).getAbsolutePath());
+        System.setProperty("muchosdk.host.engine.sha256", fingerprint);
+        System.setProperty("muchosdk.host.game.versionCode", Integer.toString(p.versionCode));
+        DexClassLoader loader=new DexClassLoader(runtimeDex.getAbsolutePath(),optimized.getAbsolutePath(),libs.getAbsolutePath(),getClassLoader());
+        Class<?> game=Class.forName(activityClass,false,loader);
         if(!Activity.class.isAssignableFrom(game))throw new IOException("Game activity incompatible");
+        gameClass=activityClass;
+        gameLoader=loader;
         Log.i(TAG,"HOST_PREPARED: "+pkg+" version 1.81; original APK unchanged");
     }
     private static void copy(InputStream source,File destination,long limit)throws IOException{
@@ -125,7 +132,7 @@ public final class LegacyHostEntry extends Activity {
         @Override public Activity newActivity(ClassLoader loader,String name,Intent intent)throws InstantiationException,IllegalAccessException,ClassNotFoundException{
             if(!HostedGameActivity.class.getName().equals(name))return original.newActivity(loader,name,intent);
             try{
-                Activity game=original.newActivity(gameLoader,GAME_CLASS,intent);
+                Activity game=original.newActivity(gameLoader,gameClass,intent);
                 Log.i(TAG,"HOST_ACTIVITY_CREATED: "+game.getClass().getName()+" pid="+android.os.Process.myPid());
                 return game;
             }catch(Exception | LinkageError e){
@@ -135,7 +142,7 @@ public final class LegacyHostEntry extends Activity {
             }
         }
         @Override public void callActivityOnCreate(Activity activity,Bundle state){
-            if(!GAME_CLASS.equals(activity.getClass().getName())){original.callActivityOnCreate(activity,state);return;}
+            if(!gameClass.equals(activity.getClass().getName())){original.callActivityOnCreate(activity,state);return;}
             try{
                 AssetManager assets=activity.getAssets();
                 Method add=AssetManager.class.getMethod("addAssetPath",String.class);

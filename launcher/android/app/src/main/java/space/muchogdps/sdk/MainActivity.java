@@ -25,7 +25,7 @@ public final class MainActivity extends Activity {
     private TextView report;
     private Button pick;
     private String inspectedPackage;
-    private static final int PICK = 1, MOD = 2, PROBE_INPUT=3, PROBE_OUTPUT=4;
+    private static final int PICK = 1, MOD = 2, PROBE_INPUT=3, PROBE_OUTPUT=4, NATIVE_MOD=5;
     private Uri probeInput;
     private boolean preparingProbe=false;
     private LinearLayout layout, content;
@@ -58,7 +58,7 @@ public final class MainActivity extends Activity {
             view.setPadding(dp(20),dp(20)+insets.getSystemWindowInsetTop(),dp(20),dp(12)+insets.getSystemWindowInsetBottom());return insets;
         });
         layout.addView(text("MuchoSDK",32,fg,true));
-        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.4.2 MODERN PREFLIGHT",12,accent,true));
+        layout.addView(text("0.4.3 legacy preview",12,accent,true));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(0,dp(16),0,dp(8));scroll.addView(content);
         layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -103,7 +103,29 @@ public final class MainActivity extends Activity {
     private void mods(){
         selectedTab="Mods";
         content.removeAllViews();content.addView(text("Local mod library",24,fg,true));
-        content.addView(text("Import .muchomod ZIP metadata. Enabled flags are preferences only; code is not executed.",14,accent,false));
+        if (android.os.Build.VERSION.SDK_INT <= 27 && !android.os.Process.is64Bit()
+                && Arrays.asList(android.os.Build.SUPPORTED_ABIS).contains("x86")) {
+            content.addView(text("GD 1.81 x86 native mods",20,fg,true));
+            content.addView(text("Changes take effect when the hosted game process starts again.",14,accent,false));
+            content.addView(action("Import x86 mod (.so)", v -> new AlertDialog.Builder(this)
+                .setTitle("Import native code?")
+                .setMessage("The mod runs inside the hosted game process with access to its data. Choose a library you trust. Importing the same filename replaces it.")
+                .setNegativeButton("Cancel",null)
+                .setPositiveButton("Choose mod", (dialog, which) -> startActivityForResult(
+                    new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), NATIVE_MOD))
+                .show()));
+            try {
+                for (File file : LegacyMods.installed(this)) {
+                    content.addView(action("Remove " + file.getName(), v -> {
+                        if (!file.delete()) Toast.makeText(this,"Could not remove mod",Toast.LENGTH_SHORT).show();
+                        mods();
+                    }));
+                }
+            } catch (IOException e) {
+                content.addView(text(e.getMessage(),14,fg,false));
+            }
+        }
+        content.addView(text(".muchomod ZIP manifests",14,accent,false));
         content.addView(action("Import mod manifest",v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,MOD);}));
         JSONArray items=registry();
         if(items.length()==0)content.addView(text("No mods registered.",16,fg,false));
@@ -117,6 +139,22 @@ public final class MainActivity extends Activity {
             card.addView(action("Remove",v->{items.remove(index);save(items);mods();}));content.addView(card);
             View spacer=new View(this);content.addView(spacer,new LinearLayout.LayoutParams(1,dp(8)));
         }
+    }
+    private void importNativeMod(Uri uri) {
+        new Thread(() -> {
+            String result;
+            try {
+                result = "Installed " + LegacyMods.install(this, uri);
+            } catch (IOException | RuntimeException e) {
+                result = "Import failed: " + e.getMessage();
+            }
+            String message = result;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                if ("Mods".equals(selectedTab)) mods();
+            });
+        }, "mucho-mod-import").start();
     }
     private void importMod(Uri uri){
         new Thread(()->{
@@ -154,6 +192,7 @@ public final class MainActivity extends Activity {
         }
         if(req==PROBE_OUTPUT){if(probeInput==null){Toast.makeText(this,"Select the source again",Toast.LENGTH_LONG).show();return;}prepareProbe(probeInput,data.getData());return;}
         if(req==MOD){importMod(data.getData());return;}
+        if(req==NATIVE_MOD){importNativeMod(data.getData());return;}
         if(req!=PICK)return;
         Uri uri=data.getData(); inspectedPackage=null; inspecting=true;debug.log("APK_INSPECT_START","Read-only APK analysis");if(pick!=null)pick.setEnabled(false);if(report!=null)report.setText("Inspecting…");
         new Thread(()->{ String message; String candidate=null; File tmp=null;
@@ -244,7 +283,7 @@ public final class MainActivity extends Activity {
     private void debugPage(){
         selectedTab="Debug";content.removeAllViews();
         content.addView(text("Launch debugger",24,fg,true));
-        content.addView(text("Legacy host: experimental (see logcat MuchoSDK.Host / MuchoSDK.Game).\nNo general mod execution yet.",15,accent,true));
+        content.addView(text("Legacy x86 host and native mods: see logcat MuchoSDK.Host / MuchoSDK.Game.",15,accent,true));
         content.addView(action("Refresh report",v->debugPage()));
         content.addView(action("Share debug report",v->{
             Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain");

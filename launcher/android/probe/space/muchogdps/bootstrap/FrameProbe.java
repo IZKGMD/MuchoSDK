@@ -1,7 +1,11 @@
 package space.muchogdps.bootstrap;
 public final class FrameProbe {
     private static boolean loaded, disabled;
+    private static final String MOD_DIRECTORY = System.getProperty("muchosdk.host.mods");
+    private static final String ENGINE_SHA256 = System.getProperty("muchosdk.host.engine.sha256");
+    private static final int GAME_VERSION_CODE = Integer.getInteger("muchosdk.host.game.versionCode", 0);
     private static native void tick();
+    private static native void tickHosted(String modDirectory, String engineFingerprint, int versionCode);
     public static void setApkPath(String original){
         String source=System.getProperty("muchosdk.host.source",original);
         try{
@@ -15,7 +19,8 @@ public final class FrameProbe {
         if(disabled)return;
         try{
             if(!loaded){System.loadLibrary("mucho_cocos");loaded=true;}
-            tick();
+            if (MOD_DIRECTORY == null) tick();
+            else tickHosted(MOD_DIRECTORY, ENGINE_SHA256, GAME_VERSION_CODE);
         }catch(LinkageError e){
             disabled=true;
             android.util.Log.e("MuchoSDK.Game","Frame probe unavailable",e);
