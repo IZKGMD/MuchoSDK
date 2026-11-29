@@ -10,6 +10,7 @@
 #include <vector>
 #include <algorithm>
 #include "modern_mods.h"
+#include "main_menu_layout.h"
 
 namespace {
 constexpr char fingerprint[]="46b0e17f6323979f5cd415a8a241269ac384f796a5ef35e668dfe7af3346d0c1";
@@ -56,8 +57,18 @@ struct API {
     void (*labelColor)(void*,const unsigned char*);
     const Size& (*contentSize)(void*);
     void* (*spriteItem)(void*,void*,void*,MemberCallback);
+    void* (*frameCache)();
+    void* (*frameByName)(void*,const char*);
+    void* (*frameSprite)(const char*);
+    void* (*extraItem)(void*,void*,void*,MemberCallback);
+    float (*x)(void*);
+    float (*y)(void*);
+    float (*scaleX)(void*);
+    bool (*visible)(void*);
+    void (*setTag)(void*,int);
+    void* extraVtable;
 } api{};
-bool bound=false,failed=false,managerReady=false,styleReady=false;
+bool bound=false,failed=false,managerReady=false,styleReady=false,mainButtonReady=false;
 template<class T> bool sym(void* engine,T& out,const char* name){
     out=reinterpret_cast<T>(dlsym(engine,name));
     if(!out){log(name);return false;}return true;
@@ -97,6 +108,20 @@ bool bindStyle(void* h){
     return sym(h,api.labelColor,"_ZN7cocos2d13CCLabelBMFont8setColorERKNS_10_ccColor3BE")
         &&sym(h,api.contentSize,"_ZNK7cocos2d6CCNode14getContentSizeEv")
         &&sym(h,api.spriteItem,"_ZN7cocos2d16CCMenuItemSprite6createEPNS_6CCNodeES2_PNS_8CCObjectEMS3_FvS4_E");
+}
+bool bindMainButton(void* h){
+    return sym(h,api.ccMenuVtable,"_ZTVN7cocos2d6CCMenuE")
+        &&sym(h,api.extraVtable,"_ZTV21CCMenuItemSpriteExtra")
+        &&sym(h,api.contentSize,"_ZNK7cocos2d6CCNode14getContentSizeEv")
+        &&sym(h,api.frameCache,"_ZN7cocos2d18CCSpriteFrameCache22sharedSpriteFrameCacheEv")
+        &&sym(h,api.frameByName,"_ZN7cocos2d18CCSpriteFrameCache17spriteFrameByNameEPKc")
+        &&sym(h,api.frameSprite,"_ZN7cocos2d8CCSprite25createWithSpriteFrameNameEPKc")
+        &&sym(h,api.extraItem,"_ZN21CCMenuItemSpriteExtra6createEPN7cocos2d6CCNodeES2_PNS0_8CCObjectEMS3_FvS4_E")
+        &&sym(h,api.x,"_ZN7cocos2d6CCNode12getPositionXEv")
+        &&sym(h,api.y,"_ZN7cocos2d6CCNode12getPositionYEv")
+        &&sym(h,api.scaleX,"_ZN7cocos2d6CCNode9getScaleXEv")
+        &&sym(h,api.visible,"_ZN7cocos2d6CCNode9isVisibleEv")
+        &&sym(h,api.setTag,"_ZN7cocos2d8CCObject6setTagEi");
 }
 enum class Request {None,Open,Close,Refresh};
 enum class Filter {All,Enabled,Issues};
@@ -318,8 +343,94 @@ void opened(void*,void*){
     if(managerReady){request=Request::Open;page=0;filter=Filter::All;return;}
 
     log("NATIVE_MENU_CLICKED");
-    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Independent ARM64 host\nNative Cocos2d interface\nGD 2.209 | Preview 0.5.3\nManager symbols unavailable"),"Close",nullptr);
+    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Independent ARM64 host\nNative Cocos2d interface\nGD 2.209 | Preview 0.5.4\nManager symbols unavailable"),"Close",nullptr);
     if(popup){api.show(popup);log("NATIVE_MENU_OPENED");}
+}
+
+bool mainButtonPresent(void* layer){
+    if(api.byTag(layer,tag))return true;
+    if(!mainButtonReady)return false;
+    void* children=api.children(layer);if(!children)return false;
+    unsigned n=api.count(children);
+    for(unsigned i=0;i<n&&i<256;++i){
+        void* child=api.at(children,i);
+        if(exactType(child,api.ccMenuVtable)&&api.byTag(child,tag))return true;
+    }
+    return false;
+}
+void* bottomMenu(void* layer){
+    void* children=api.children(layer);if(!children)return nullptr;
+    unsigned n=api.count(children),seen=0;
+    for(unsigned i=0;i<n&&i<256;++i){
+        void* child=api.at(children,i);
+        if(exactType(child,api.ccMenuVtable)&&++seen==2)return child;
+    }
+    return nullptr;
+}
+void* makeMainButton(void* layer){
+    auto* cache=api.frameCache();
+    if(!cache||!api.frameByName(cache,"GJ_plainBtn_001.png"))return nullptr;
+    auto* sprite=api.frameSprite("GJ_plainBtn_001.png");
+    auto* logo=api.label("M","bigFont.fnt");
+    if(!sprite||!logo)return nullptr;
+    const Size& base=api.contentSize(sprite);const Size& glyph=api.contentSize(logo);
+    if(!std::isfinite(base.w)||!std::isfinite(base.h)||!std::isfinite(glyph.w)||!std::isfinite(glyph.h)
+       ||base.w<8||base.h<8||base.w>512||base.h>512||glyph.w<=0||glyph.h<=0)return nullptr;
+    api.scale(logo,std::min(base.w*0.58f/glyph.w,base.h*0.55f/glyph.h));
+    api.position(logo,base.w/2,base.h/2+base.h*0.025f);
+    api.add(sprite,logo,2,0);
+    return api.extraItem(sprite,nullptr,layer,{opened,0});
+}
+bool installMainButton(void* layer,Size win){
+    if(!mainButtonReady)return false;
+    auto* menu=bottomMenu(layer);
+    if(menu&&api.visible(menu)){
+        auto* items=api.children(menu);
+        unsigned n=items?api.count(items):0;
+        std::vector<void*> nodes;
+        std::vector<mucho::RowItem> positions;
+        if(n==3||n==4){
+            for(unsigned i=0;i<n;++i){
+                auto* item=api.at(items,i);
+                if(!exactType(item,api.extraVtable)||!api.visible(item)){nodes.clear();break;}
+                const Size& sz=api.contentSize(item);
+                positions.push_back({api.x(item),api.y(item),sz.w*std::abs(api.scaleX(item))});
+                nodes.push_back(item);
+            }
+        }
+        if(nodes.size()==n){
+            auto plan=mucho::planMainRow(positions,win.w,std::abs(api.scaleX(menu)));
+            if(plan.valid){
+                auto* button=makeMainButton(layer);
+                if(button){
+                    const Size& sz=api.contentSize(button);
+                    if(std::isfinite(sz.w)&&sz.w>0){
+                        float scale=std::min(1.f,plan.maxButtonWidth/sz.w);
+                        if(scale>=0.5f){
+                            api.scale(button,scale);
+                            api.position(button,plan.newX,plan.y);
+                            api.menuAdd(menu,button);
+                            api.setTag(button,tag);
+                            for(size_t i=0;i<nodes.size();++i)api.position(nodes[i],plan.oldX[i],positions[i].y);
+                            log("NATIVE_MAIN_ROW_BUTTON_ATTACHED");return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // A changed row or unknown geometry must not reposition stock buttons.
+    // Keep the native circular button in a separate menu as a compatibility fallback.
+    auto* button=makeMainButton(layer);
+    auto* separate=api.menu();
+    if(!button||!separate)return false;
+    const Size& sz=api.contentSize(button);
+    if(!std::isfinite(sz.w)||sz.w<=0)return false;
+    api.scale(button,std::min(1.f,34.f/sz.w));
+    api.position(separate,win.w-54.f,26.f);
+    api.menuAdd(separate,button);
+    api.add(layer,separate,100,tag);
+    log("NATIVE_MAIN_CIRCLE_FALLBACK");return true;
 }
 void tick(){
     if(failed)return;
@@ -328,6 +439,7 @@ void tick(){
         if(!h)return;
         if(!bind(h)){failed=true;log("MENU_SYMBOLS_FAILED");return;}
         bound=true;log("ENGINE_SYMBOLS_READY");
+        mainButtonReady=bindMainButton(h);log(mainButtonReady?"MAIN_BUTTON_SYMBOLS_READY":"MAIN_BUTTON_SYMBOLS_UNAVAILABLE");
         managerReady=bindManager(h);
         if(managerReady){mucho::configure(modsDirectory,fingerprint,h);log("MOD_MANAGER_SYMBOLS_READY");styleReady=bindStyle(h);log(styleReady?"MOD_MANAGER_STYLE_READY":"MOD_MANAGER_STYLE_UNAVAILABLE");}
     }
@@ -350,7 +462,7 @@ void tick(){
                 return;
             }
         }
-        if(api.byTag(layer,tag)){
+        if(mainButtonPresent(layer)){
             if(managerReady)mucho::load_enabled(log);
             return;
         }
@@ -359,6 +471,7 @@ void tick(){
         Size win=api.size(director);
         log("MENU_WIN_SIZE_OK");
         if(!std::isfinite(win.w)||!std::isfinite(win.h)||win.w<100||win.h<100||win.w>10000||win.h>10000)return;
+        if(installMainButton(layer,win)){log("NATIVE_MENU_ATTACHED");return;}
         log("MENU_CREATE_LABEL");
         void* label=api.label("MuchoSDK","bigFont.fnt");if(!label)return;
         log("MENU_LABEL_READY");
