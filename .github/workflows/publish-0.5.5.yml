@@ -1,0 +1,31 @@
+name: Publish standalone 0.5.5 APK
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-0.5.5.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Require successful builds
+        run: |
+          gh run watch 46300023575 --exit-status --interval 5
+          gh run watch 46300023629 --exit-status --interval 5
+      - name: Retrieve verified APK
+        run: |
+          gh run download 46300023629 --name MuchoSDK-Launcher-Android --dir dist
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          mv MuchoSDK-Launcher-debug.apk MuchoSDK-0.5.5-standalone.apk
+          sha256sum MuchoSDK-0.5.5-standalone.apk > SHA256SUMS.txt
+      - name: Publish preview
+        run: |
+          gh release create v0.5.5-standalone dist/MuchoSDK-0.5.5-standalone.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "MuchoSDK 0.5.5 Original UI Button" --notes "Build 7b0ecf7d1748a20a7bc56c15291cc6e062c982e6. Matches bottom row using world coordinates; aligned fallback avoids News. Original Geode v6.1.0 button art with upstream license included; no Geode runtime. Device positioning and texture loading remain unverified." --prerelease
