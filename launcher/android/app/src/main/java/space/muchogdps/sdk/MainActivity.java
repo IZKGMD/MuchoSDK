@@ -28,6 +28,9 @@ public final class MainActivity extends Activity {
     private static final int PICK = 1, MOD = 2;
     private LinearLayout layout, content;
     private String lastReport="No APK inspected.";
+    private LaunchDebug debug;
+    private String selectedTab="Games";
+    private boolean inspecting=false;
     private final int bg=0xff10131a, panel=0xff202532, fg=0xffe7ebf5, accent=0xffa89bff;
     private int dp(int value){return (int)(value*getResources().getDisplayMetrics().density+.5f);}
     private TextView text(String value,int size,int color,boolean bold){
@@ -45,32 +48,37 @@ public final class MainActivity extends Activity {
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        debug=new LaunchDebug(this);
+        lastReport=getPreferences(MODE_PRIVATE).getString("last_apk_report","No APK inspected.");
+        debug.log("LAUNCHER_START", "pid="+android.os.Process.myPid()+" | "+NativeBridge.status());
         layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setBackgroundColor(bg);layout.setPadding(dp(20),dp(20),dp(20),dp(12));
         layout.setOnApplyWindowInsetsListener((view,insets)->{
             view.setPadding(dp(20),dp(20)+insets.getSystemWindowInsetTop(),dp(20),dp(12)+insets.getSystemWindowInsetBottom());return insets;
         });
         layout.addView(text("MuchoSDK",32,fg,true));
-        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.3.0 PREVIEW",12,accent,true));
+        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.3.1 DEBUG",12,accent,true));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(0,dp(16),0,dp(8));scroll.addView(content);
         layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout nav=new LinearLayout(this);nav.setOrientation(LinearLayout.HORIZONTAL);
-        for(String name:new String[]{"Games","Mods","SDK"}){
-            Button b=action(name,v->{if(name.equals("Games"))games();else if(name.equals("Mods"))mods();else diagnostics();});
+        for(String name:new String[]{"Games","Mods","SDK","Debug"}){
+            Button b=action(name,v->{if(name.equals("Games"))games();else if(name.equals("Mods"))mods();else if(name.equals("SDK"))diagnostics();else debugPage();});
             LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,dp(48),1);params.setMargins(dp(2),0,dp(2),0);nav.addView(b,params);
         }
         layout.addView(nav);setContentView(layout);games();
     }
     private void games(){
+        selectedTab="Games";
         content.removeAllViews();content.addView(text("Game library",24,fg,true));
         content.addView(text("Original and renamed GDPS clients",14,accent,false));
         pick=action("Inspect game APK",v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK);});
-        content.addView(pick);
+        pick.setEnabled(!inspecting);content.addView(pick);
         content.addView(action("Launch installed game",v->chooseGame()));
         content.addView(text("Launch uses the installed game's normal activity. Native mod hosting is not active.",13,accent,false));
-        report=text(lastReport,14,fg,false);report.setTextIsSelectable(true);report.setPadding(dp(12),dp(12),dp(12),dp(12));report.setBackground(rounded(panel));content.addView(report);
+        report=text(inspecting?"Inspecting…":lastReport,14,fg,false);report.setTextIsSelectable(true);report.setPadding(dp(12),dp(12),dp(12),dp(12));report.setBackground(rounded(panel));content.addView(report);
     }
     private void diagnostics(){
+        selectedTab="SDK";
         content.removeAllViews();content.addView(text("Runtime diagnostics",24,fg,true));
         content.addView(text(NativeBridge.status(),15,fg,false));
         content.addView(text("APK inspection",20,accent,true));content.addView(text(lastReport,14,fg,false));
@@ -80,6 +88,7 @@ public final class MainActivity extends Activity {
     }
     private void save(JSONArray items){getPreferences(MODE_PRIVATE).edit().putString("mods",items.toString()).apply();}
     private void mods(){
+        selectedTab="Mods";
         content.removeAllViews();content.addView(text("Local mod library",24,fg,true));
         content.addView(text("Import .muchomod ZIP metadata. Enabled flags are preferences only; code is not executed.",14,accent,false));
         content.addView(action("Import mod manifest",v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,MOD);}));
@@ -125,7 +134,7 @@ public final class MainActivity extends Activity {
         if(result!=RESULT_OK||data==null||data.getData()==null)return;
         if(req==MOD){importMod(data.getData());return;}
         if(req!=PICK)return;
-        Uri uri=data.getData(); inspectedPackage=null; pick.setEnabled(false); report.setText("Inspecting…");
+        Uri uri=data.getData(); inspectedPackage=null; inspecting=true;debug.log("APK_INSPECT_START","Read-only APK analysis");if(pick!=null)pick.setEnabled(false);if(report!=null)report.setText("Inspecting…");
         new Thread(()->{ String message; String candidate=null; File tmp=null;
             try {
                 tmp=File.createTempFile("inspect-",".apk",getCacheDir()); MessageDigest digest=MessageDigest.getInstance("SHA-256");
@@ -150,7 +159,7 @@ public final class MainActivity extends Activity {
                 String engine=ElfInspector.inspect(tmp,getCacheDir());
                 message="Name: "+appLabel+"\nDetection: "+GameDetection.classify(p.packageName,appLabel,cocos,!profile.equals("Unknown build"))+"\nPackage: "+p.packageName+"\nVersion: "+p.versionName+"\nArchitectures: "+abis+"\nProfile: "+profile+"\nSHA-256: "+h+"\n\nCocos2d exports (static only):"+engine+"\n\nGame hooks unavailable in this preview.";
             }catch(Exception ex){message="Inspection failed: "+ex.getMessage();} finally{if(tmp!=null)tmp.delete();}
-            final String done=message, detected=candidate;runOnUiThread(()->{if(!isDestroyed()){inspectedPackage=detected;lastReport=done;report.setText(done);pick.setEnabled(true);}});
+            final String done=message, detected=candidate;runOnUiThread(()->{if(!isDestroyed()){inspecting=false;inspectedPackage=detected;lastReport=done;getPreferences(MODE_PRIVATE).edit().putString("last_apk_report",done).apply();debug.log(detected==null?"APK_INSPECT_FAILED":"APK_INSPECT_DONE",done);if("Games".equals(selectedTab))games();else if("Debug".equals(selectedTab))debugPage();}});
         }).start();
     }
 
@@ -181,7 +190,12 @@ public final class MainActivity extends Activity {
             .setItems(labels,(d,i)->{
                 Intent launch=getPackageManager().getLaunchIntentForPackage(ids.get(i));
                 if(launch==null){Toast.makeText(this,"Application is no longer launchable",Toast.LENGTH_LONG).show();return;}
-                try{startActivity(launch);}catch(RuntimeException ex){Toast.makeText(this,"Launch failed: "+ex.getMessage(),Toast.LENGTH_LONG).show();}
+                String pkg=ids.get(i);
+                debug.log("GAME_SELECTED",debug.describe(pkg));
+                debug.log("NATIVE_PROBE",NativeBridge.status());
+                debug.log("GAME_HOST","NOT_IMPLEMENTED: launching separate installed game process using Android Intent");
+                debug.log("MENU_HOOK","NOT_INSTALLED: no game-process bootstrap or MenuLayer hook");
+                try{startActivity(launch);debug.log("INTENT_SENT",pkg+" (dispatch only; not proof of game startup)");}catch(RuntimeException ex){debug.log("LAUNCH_FAILED",ex.toString());Toast.makeText(this,"Launch failed: "+ex.getMessage(),Toast.LENGTH_LONG).show();}
             }).setNegativeButton("Cancel",null);
         if(filtered)dialog.setNeutralButton("Show all",(d,w)->{
             Map<String,String> all=new TreeMap<>();
@@ -191,5 +205,27 @@ public final class MainActivity extends Activity {
             showChoices(all,false);
         });
         dialog.show();
+    }
+
+    @Override protected void onResume(){
+        super.onResume();
+        if(debug!=null){debug.log("LAUNCHER_RESUME","pid="+android.os.Process.myPid());if("Debug".equals(selectedTab))debugPage();}
+    }
+    private void debugPage(){
+        selectedTab="Debug";content.removeAllViews();
+        content.addView(text("Launch debugger",24,fg,true));
+        content.addView(text("Game host: NOT IMPLEMENTED\nMenu hook: NOT INSTALLED\nNo in-game UI or mod execution yet.",15,accent,true));
+        content.addView(action("Refresh report",v->debugPage()));
+        content.addView(action("Share debug report",v->{
+            Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain");
+            send.putExtra(Intent.EXTRA_SUBJECT,"MuchoSDK 0.3.1 debug");
+            send.putExtra(Intent.EXTRA_TEXT,debug.report());
+            startActivity(Intent.createChooser(send,"Share debug report"));
+        }));
+        content.addView(action("Clear log",v->{
+            new AlertDialog.Builder(this).setTitle("Clear debug log?").setNegativeButton("Cancel",null)
+                .setPositiveButton("Clear",(d,w)->{debug.clear();debugPage();}).show();
+        }));
+        TextView logs=text(debug.report(),13,fg,false);logs.setTypeface(Typeface.MONOSPACE);logs.setTextIsSelectable(true);logs.setPadding(dp(12),dp(12),dp(12),dp(12));logs.setBackground(rounded(panel));content.addView(logs);
     }
 }
