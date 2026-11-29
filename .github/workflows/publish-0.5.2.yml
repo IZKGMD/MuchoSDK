@@ -1,0 +1,31 @@
+name: Publish standalone 0.5.2 APK
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-0.5.2.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Require successful builds
+        run: |
+          gh run watch 46292670339 --exit-status --interval 5
+          gh run watch 46292670362 --exit-status --interval 5
+      - name: Retrieve verified build
+        run: |
+          gh run download 46292670362 --name MuchoSDK-Launcher-Android --dir dist
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          mv MuchoSDK-Launcher-debug.apk MuchoSDK-0.5.2-standalone.apk
+          sha256sum MuchoSDK-0.5.2-standalone.apk > SHA256SUMS.txt
+      - name: Publish preview
+        run: |
+          gh release create v0.5.2-standalone dist/MuchoSDK-0.5.2-standalone.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "MuchoSDK 0.5.2 Native Mod Manager" --notes "Build f2fbc998fd8fc61b20a4c54eef95b0c8124ea36f. Independent Cocos2d mod manager, local ARM64 .so imports, persistent toggles, ABI v1, bundled demo. Changes apply on a fresh hosted process. No Geode. 0.5.1 was verified on Android 17; this new manager and native loader still require device testing." --prerelease
