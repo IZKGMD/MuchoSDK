@@ -25,7 +25,9 @@ public final class MainActivity extends Activity {
     private TextView report;
     private Button pick;
     private String inspectedPackage;
-    private static final int PICK = 1, MOD = 2;
+    private static final int PICK = 1, MOD = 2, PROBE_INPUT=3, PROBE_OUTPUT=4;
+    private Uri probeInput;
+    private boolean preparingProbe=false;
     private LinearLayout layout, content;
     private String lastReport="No APK inspected.";
     private LaunchDebug debug;
@@ -56,7 +58,7 @@ public final class MainActivity extends Activity {
             view.setPadding(dp(20),dp(20)+insets.getSystemWindowInsetTop(),dp(20),dp(12)+insets.getSystemWindowInsetBottom());return insets;
         });
         layout.addView(text("MuchoSDK",32,fg,true));
-        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.3.1 DEBUG",12,accent,true));
+        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.3.2 DEBUG",12,accent,true));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(0,dp(16),0,dp(8));scroll.addView(content);
         layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -74,6 +76,15 @@ public final class MainActivity extends Activity {
         pick=action("Inspect game APK",v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK);});
         pick.setEnabled(!inspecting);content.addView(pick);
         content.addView(action("Launch installed game",v->chooseGame()));
+        content.addView(action("Prepare legacy test APK (FrameProbe)",v->{
+            if(preparingProbe){Toast.makeText(this,"A test build is already running",Toast.LENGTH_SHORT).show();return;}
+            new AlertDialog.Builder(this).setTitle("Create separate test APK?")
+                .setMessage("For an authorized local copy of GD 1.81 only. The original is unchanged. The output uses a different test signature and cannot update your original installation. Use a disposable emulator with backed-up saves. This tests the in-game frame callback; it does not draw a menu yet.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Choose APK",(d,w)->{
+                    Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+                    startActivityForResult(i,PROBE_INPUT);
+                }).show();
+        }));
         content.addView(text("Launch uses the installed game's normal activity. Native mod hosting is not active.",13,accent,false));
         report=text(inspecting?"Inspecting…":lastReport,14,fg,false);report.setTextIsSelectable(true);report.setPadding(dp(12),dp(12),dp(12),dp(12));report.setBackground(rounded(panel));content.addView(report);
     }
@@ -132,6 +143,14 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int req,int result,Intent data) {
         super.onActivityResult(req,result,data);
         if(result!=RESULT_OK||data==null||data.getData()==null)return;
+        if(req==PROBE_INPUT){
+            probeInput=data.getData();
+            try{getContentResolver().takePersistableUriPermission(probeInput,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(SecurityException ignored){}
+            Intent out=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/vnd.android.package-archive").addCategory(Intent.CATEGORY_OPENABLE);
+            out.putExtra(Intent.EXTRA_TITLE,"GD-1.81-MuchoSDK-FrameProbe-test.apk");
+            startActivityForResult(out,PROBE_OUTPUT);return;
+        }
+        if(req==PROBE_OUTPUT){if(probeInput==null){Toast.makeText(this,"Select the source again",Toast.LENGTH_LONG).show();return;}prepareProbe(probeInput,data.getData());return;}
         if(req==MOD){importMod(data.getData());return;}
         if(req!=PICK)return;
         Uri uri=data.getData(); inspectedPackage=null; inspecting=true;debug.log("APK_INSPECT_START","Read-only APK analysis");if(pick!=null)pick.setEnabled(false);if(report!=null)report.setText("Inspecting…");
@@ -227,5 +246,25 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("Clear",(d,w)->{debug.clear();debugPage();}).show();
         }));
         TextView logs=text(debug.report(),13,fg,false);logs.setTypeface(Typeface.MONOSPACE);logs.setTextIsSelectable(true);logs.setPadding(dp(12),dp(12),dp(12),dp(12));logs.setBackground(rounded(panel));content.addView(logs);
+    }
+
+    private void prepareProbe(Uri source,Uri destination){
+        if(preparingProbe)return;
+        if(source.equals(destination)){Toast.makeText(this,"Choose a different output file",Toast.LENGTH_LONG).show();return;}
+        preparingProbe=true;
+        debug.log("PROBE_BUILD","Preparing a separate local test APK");
+        Toast.makeText(this,"Preparing test APK locally",Toast.LENGTH_LONG).show();
+        new Thread(()->{
+            String status;
+            try{status=LocalTestApk.prepare(this,source,destination);}
+            catch(Exception | LinkageError ex){status="FAILED: "+ex.getClass().getSimpleName()+": "+ex.getMessage();}
+            final String result=status;
+            runOnUiThread(()->{
+                preparingProbe=false;
+                debug.log("PROBE_BUILD_RESULT",result);
+                if(isDestroyed())return;
+                new AlertDialog.Builder(this).setTitle("FrameProbe test build").setMessage(result).setPositiveButton("OK",null).show();
+            });
+        }).start();
     }
 }

@@ -38,11 +38,20 @@ jobs:
             DEST="launcher/android/app/src/main/jniLibs/$ABI"
             mkdir -p "$DEST"
             cp "build/$ABI/libmucho_cocos.so" "$DEST/"
+            ASSET="launcher/android/app/src/main/assets/probe-libs/$ABI"
+            mkdir -p "$ASSET"
+            cp "build/$ABI/libmucho_cocos.so" "$ASSET/"
           done
+      - name: Compile frame callback dex
+        run: |
+          mkdir -p build/probe-classes build/probe-dex launcher/android/app/src/main/assets
+          javac --release 8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d build/probe-classes launcher/android/probe/space/muchogdps/bootstrap/FrameProbe.java
+          "$ANDROID_HOME/build-tools/35.0.0/d8" --min-api 23 --lib "$ANDROID_HOME/platforms/android-35/android.jar" --output build/probe-dex build/probe-classes/space/muchogdps/bootstrap/FrameProbe.class
+          cp build/probe-dex/classes.dex launcher/android/app/src/main/assets/frame-probe.dex
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle --no-daemon :app:assembleDebug
+      - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
         working-directory: launcher/android
       - name: Verify and name APK
         run: |
@@ -51,6 +60,8 @@ jobs:
           for ABI in armeabi-v7a arm64-v8a x86 x86_64; do
             unzip -l "$APK" | grep "lib/$ABI/libmucho_cocos.so"
           done
+          unzip -l "$APK" | grep "assets/frame-probe.dex"
+          unzip -l "$APK" | grep "assets/probe-libs/x86/libmucho_cocos.so"
           cp "$APK" MuchoSDK-Launcher-debug.apk
           sha256sum MuchoSDK-Launcher-debug.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4

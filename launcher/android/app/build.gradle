@@ -3,6 +3,15 @@ android {
     namespace 'space.muchogdps.sdk'
     compileSdk 35
     buildToolsVersion '35.0.0'
-    defaultConfig { applicationId 'space.muchogdps.sdk'; minSdk 23; targetSdk 35; versionCode 5; versionName '0.3.1' }
+    defaultConfig { applicationId 'space.muchogdps.sdk'; minSdk 23; targetSdk 35; versionCode 6; versionName '0.3.2' }
     sourceSets { main { assets.srcDirs += '../../../versions'; jniLibs.srcDirs += 'src/main/jniLibs' } }
+}
+
+dependencies {
+    implementation 'org.smali:dexlib2:2.5.2'
+    implementation 'com.android.tools.build:apksig:2.3.0'
+    testImplementation 'junit:junit:4.13.2'
+}
+android {
+    packaging { resources { excludes += ['META-INF/LICENSE*','META-INF/NOTICE*','META-INF/DEPENDENCIES'] } }
 }
