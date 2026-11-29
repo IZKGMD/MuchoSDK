@@ -1,0 +1,24 @@
+name: Publish checked native menu module
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-modern-menu-release.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download checked artifact and publish
+        run: |
+          gh run download 46288173462 --name MuchoSDK-modern-menu-Android64 --dir dist
+          mapfile -t mods < <(find dist -type f -name '*.geode')
+          test "${#mods[@]}" -eq 1
+          cp "${mods[0]}" MuchoSDK-Menu-0.1.0-Android64.geode
+          sha256sum MuchoSDK-Menu-0.1.0-Android64.geode > SHA256SUMS.txt
+          gh release create v0.1.0-modern-menu MuchoSDK-Menu-0.1.0-Android64.geode SHA256SUMS.txt --target 34c9b2814b3e0042d8cd66460e6b6216d68a4c8c --title "MuchoSDK native menu preview 0.1.0" --notes "Requires Geode 6.1.0 and GD 2.2091 Android64. Native in-game button and read-only mod list. ELF alignment verified; Android 17 runtime unverified. Not a standalone APK." --prerelease
