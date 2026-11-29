@@ -29,7 +29,7 @@ public final class ModernHostEntry extends Activity {
         Button close=new Button(this);close.setText("Exit host session");close.setOnClickListener(v->{finishAndRemoveTask();android.os.Process.killProcess(android.os.Process.myPid());});l.addView(close);setContentView(l);
         if(gameLoader!=null){status.setText("Previous session is still loaded. Exit host session and relaunch.");return;}
         report=new File(getFilesDir(),"modern-session.txt");
-        try(FileOutputStream f=new FileOutputStream(report)){f.write("MuchoSDK 0.5.5 standalone ARM64\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));}catch(IOException ignored){}
+        try(FileOutputStream f=new FileOutputStream(report)){f.write("MuchoSDK 0.5.6 standalone ARM64\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));}catch(IOException ignored){}
         Thread.UncaughtExceptionHandler old=Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread,error)->{
             record("UNCAUGHT: "+Log.getStackTraceString(error));
@@ -88,19 +88,6 @@ public final class ModernHostEntry extends Activity {
             System.setProperty("mucho.modern.report",report.getAbsolutePath());
             System.setProperty("mucho.modern.engine",ENGINE);
             System.setProperty("mucho.modern.mods",ModernMods.directory(this).getAbsolutePath());
-            // Open-licensed upstream Geode art, no Geode code/runtime is loaded.
-            try {
-                File ui=new File(getFilesDir(),"mucho-ui-v6.1.0");
-                if(!ui.isDirectory()&&!ui.mkdirs())throw new IOException("Cannot create UI directory");
-                for(String name:new String[]{"baseCircle_MediumAlt_Green.png","geode-logo-outline-gold.png"}){
-                    File dst=new File(ui,name);
-                    try(InputStream in=getAssets().open("geode-ui/"+name);FileOutputStream out=new FileOutputStream(dst)){
-                        LocalTestApk.transfer(in,out,2L*1024*1024);
-                    }
-                }
-                record("GEODE_UI_TEXTURE_FILES_READY");
-            }catch(IOException e){record("GEODE_UI_TEXTURE_FILES_FAILED: "+e);}
-
             DexClassLoader loader=new DexClassLoader(runtime.getAbsolutePath(),dir.getAbsolutePath(),libs.getAbsolutePath(),getClassLoader());
             Class<?> activity=Class.forName("com.robtopx.geometryjump.GeometryJump",false,loader);
             if(!Activity.class.isAssignableFrom(activity))throw new IOException("Game Activity is incompatible");

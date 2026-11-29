@@ -74,11 +74,10 @@ struct API {
     bool (*visible)(void*);
     void (*setTag)(void*,int);
     void* extraVtable;
-    void* (*fileSprite)(const char*);
     Point (*worldAR)(void*,const Point&);
     Point (*localPoint)(void*,const Point&);
 } api{};
-bool bound=false,failed=false,managerReady=false,styleReady=false,mainButtonReady=false,geometryReady=false,textureReady=false;
+bool bound=false,failed=false,managerReady=false,styleReady=false,mainButtonReady=false,geometryReady=false;
 template<class T> bool sym(void* engine,T& out,const char* name){
     out=reinterpret_cast<T>(dlsym(engine,name));
     if(!out){log(name);return false;}return true;
@@ -262,6 +261,7 @@ bool styledButton(void* menu,void* layer,const std::string& text,RGB bg,RGB fg,f
     if(!item)return false;
     api.position(item,x,y);api.menuAdd(menu,item);return true;
 }
+void* gameSprite(const char* name);
 void allClick(void*,void*){filter=Filter::All;page=0;request=Request::Refresh;}
 void enabledClick(void*,void*){filter=Filter::Enabled;page=0;request=Request::Refresh;}
 void issuesClick(void*,void*){filter=Filter::Issues;page=0;request=Request::Refresh;}
@@ -269,6 +269,33 @@ void reloadClick(void*,void*){request=Request::Refresh;}
 void importHelp(void*,void*){
     auto* popup=api.alert(nullptr,"Install Mods",std::string("Open MuchoSDK launcher > Mods.\nImport a trusted ARM64 .so or install the bundled demo.\nEnable it here and restart the hosted game."),"OK",nullptr);
     if(popup)api.show(popup);
+}
+template<size_t I> void detailsClick(void*,void*){
+    size_t idx=page*pageSize+I;
+    if(idx>=visibleMods.size())return;
+    const auto& m=visibleMods[idx];
+    std::string body=m.name+"\nNative ARM64 module\nRequested: "+(m.enabled?"Enabled":"Disabled")+"\nRuntime: "+m.status+"\nChanges apply after restarting the hosted game.";
+    auto* popup=api.alert(nullptr,"Mod details",body,"OK",nullptr);
+    if(popup)api.show(popup);
+}
+constexpr Click detailSlots[]={detailsClick<0>,detailsClick<1>,detailsClick<2>,detailsClick<3>};
+bool nativeIcon(void* parent,const char* texture,float x,float y,float width){
+    auto* sprite=gameSprite(texture);
+    if(!sprite)return false;
+    const Size& sz=api.contentSize(sprite);
+    if(!std::isfinite(sz.w)||!std::isfinite(sz.h)||sz.w<=0||sz.h<=0)return false;
+    api.scale(sprite,width/std::max(sz.w,sz.h));
+    api.position(sprite,x,y);api.add(parent,sprite,2,0);return true;
+}
+bool nativeAction(void* menu,void* layer,const char* texture,float x,float y,float width,Click click){
+    auto* sprite=gameSprite(texture);
+    if(!sprite)return false;
+    const Size& sz=api.contentSize(sprite);
+    if(!std::isfinite(sz.w)||!std::isfinite(sz.h)||sz.w<=0||sz.h<=0)return false;
+    api.scale(sprite,width/std::max(sz.w,sz.h));
+    auto* item=api.extraItem(sprite,nullptr,layer,{click,0});
+    if(!item)return false;
+    api.position(item,x,y);api.menuAdd(menu,item);return true;
 }
 bool openStyledManager(void* layer,Size win){
     if(!std::isfinite(win.w)||!std::isfinite(win.h)||win.w<160||win.h<100||win.w>10000||win.h>10000)return false;
@@ -283,7 +310,7 @@ bool openStyledManager(void* layer,Size win){
     auto* panel=rect(nullptr,backdrop,0,0,win.w,win.h);
     auto* menu=api.menu();if(!panel||!menu)return false;
     api.position(menu,0,0);
-    // Uniform design units, letterboxed for narrow/wide screens.
+    // Centered library frame, horizontal filters and compact edge controls.
     float u=std::min(win.w/480.f,win.h/270.f);
     float ox=(win.w-480*u)/2,oy=(win.h-270*u)/2;
     auto R=[&](RGB c,float x,float y,float w,float h,int z=0){return rect(panel,c,ox+x*u,oy+y*u,w*u,h*u,z)!=nullptr;};
@@ -293,57 +320,63 @@ bool openStyledManager(void* layer,Size win){
     auto B=[&](const std::string& t,RGB c,RGB fg,float x,float y,float w,float h,float scale,Click cb){
         return styledButton(menu,layer,t,c,fg,ox+x*u,oy+y*u,w*u,h*u,scale*u,cb);
     };
-    if(!R(frame,0,222,480,48)||!R(accent,0,221,480,1)
-       ||!R(selected,15,233,30,30)||!L("M",white,0.64f,30,248,24,false,true)
-       ||!L("MuchoSDK",white,0.63f,54,252,190,true,true)
-       ||!L("MOD MANAGER  /  ARM64",muted,0.44f,55,235,210,true)
-       ||!B("Help",inactive,white,392,247,52,23,0.32f,importHelp)
-       ||!B("X",cardA,white,452,247,27,23,0.45f,closeClick))return false;
-    if(!R(border,13,37,111,175)||!R(frame,14,38,109,173)
-       ||!L("LIBRARY",muted,0.37f,24,199,90,true)
-       ||!B("Installed",filter==Filter::All?selected:cardB,white,68,176,92,24,0.36f,allClick)
-       ||!B("Enabled",filter==Filter::Enabled?selected:cardB,white,68,147,92,24,0.36f,enabledClick)
-       ||!B("Issues",filter==Filter::Issues?selected:cardB,errorCount?red:white,68,118,92,24,0.36f,issuesClick)
-       ||!L(std::to_string(all.size())+" installed",white,0.44f,24,91,92,true)
-       ||!L(std::to_string(enabledCount)+" enabled",green,0.41f,24,78,92,true)
-       ||!L(std::to_string(activeCount)+" active",muted,0.41f,24,65,92,true)
-       ||!B("Refresh",inactive,white,68,49,92,18,0.28f,reloadClick))return false;
-    if(!R(border,131,37,336,175)||!R(listBG,132,38,334,173)
-       ||!L(filter==Filter::All?"Installed mods":filter==Filter::Enabled?"Enabled mods":"Mod issues",white,0.5f,142,199,222,true,true)
-       ||!L(std::to_string(visibleMods.size())+" results",muted,0.4f,414,198,80))return false;
+    auto I=[&](const char* name,float x,float y,float width){return nativeIcon(panel,name,ox+x*u,oy+y*u,width*u);};
+    auto A=[&](const char* name,float x,float y,float width,Click cb){return nativeAction(menu,layer,name,ox+x*u,oy+y*u,width*u,cb);};
+    // Own visual identity. Game textures are looked up in the locally loaded
+    // game sprite cache; none of Geode's branded artwork is bundled.
+    if(!R(RGB{35,26,51},0,230,480,40)||!R(accent,0,229,480,1)
+       ||!L("MuchoSDK",white,0.83f,240,251,260,false,true)
+       ||!L("MOD LIBRARY  /  0.5.6",muted,0.39f,240,235,240))return false;
+    if(!A("GJ_arrow_03_001.png",27,250,30,closeClick)&&!B("<",selected,white,27,250,32,25,0.45f,closeClick))return false;
+    if(!B("Help",inactive,white,451,250,43,23,0.30f,importHelp))return false;
+    // Framed central list and tabs, not the old sidebar.
+    if(!R(RGB{19,14,29},46,35,388,187)
+       ||!R(border,49,38,382,184)
+       ||!R(frame,51,40,378,180)
+       ||!R(listBG,55,64,370,127)
+       ||!R(RGB{66,49,94},55,191,370,25)
+       ||!B("Installed",filter==Filter::All?selected:cardB,white,120,203,116,22,0.39f,allClick)
+       ||!B("Enabled",filter==Filter::Enabled?selected:cardB,white,240,203,116,22,0.39f,enabledClick)
+       ||!B("Issues",filter==Filter::Issues?selected:cardB,errorCount?red:white,360,203,116,22,0.39f,issuesClick)
+       ||!L(std::to_string(visibleMods.size())+" results",muted,0.36f,63,184,190,true)
+       ||!L(std::to_string(activeCount)+" active",green,0.36f,385,184,75))return false;
     if(visibleMods.empty()){
-        if(!L(filter==Filter::All?"No mods installed":filter==Filter::Enabled?"No enabled mods":"No issues found",white,0.58f,299,132,290,false,true)
-          ||!L(filter==Filter::All?"Import a module in the launcher.":"Choose Installed to view your library.",muted,0.50f,299,112,290)
-          ||!B(filter==Filter::All?"How to install":"Show all",selected,white,299,86,120,23,0.35f,filter==Filter::All?importHelp:allClick))return false;
+        if(!L(filter==Filter::All?"No mods installed":filter==Filter::Enabled?"No enabled mods":"No issues found",white,0.55f,240,141,344,false,true)
+           ||!L(filter==Filter::All?"Add a local module from the launcher.":"Select Installed to view all modules.",muted,0.47f,240,121,340)
+           ||!B(filter==Filter::All?"Install help":"Show all",selected,white,240,94,112,22,0.33f,filter==Filter::All?importHelp:allClick))return false;
     }
     for(size_t i=0;i<pageSize&&page*pageSize+i<visibleMods.size();++i){
         const auto& m=visibleMods[page*pageSize+i];
-        float y=155.f-i*28.f;
+        float y=148.f-i*27.f;
         RGB state=m.status=="ERROR"?red:(m.status=="ACTIVE"?green:(m.enabled?amber:muted));
         std::string name=m.name.substr(0,m.name.size()-3);
-        if(name.size()>35)name=name.substr(0,32)+"...";
-        std::string status=m.status=="ERROR"?"Load failed":(m.status=="ACTIVE"?(m.enabled?"Running":"Running - restart to disable"):(m.enabled?"Enabled - restart to load":"Disabled"));
-        if(!R(i%2?cardB:cardA,139,y,320,25)
-           ||!R(state,139,y,2,25,1)||!R(frame,146,y+3,20,19,1)
-           ||!L("M",accent,0.33f,156,y+12.5f,15,false,true)
-           ||!L(name,white,0.43f,174,y+16.5f,213,true,true)
-           ||!L(status,state,0.38f,174,y+6.5f,210,true)
-           ||!B(m.enabled?"ON":"OFF",m.enabled?RGB{45,110,75}:inactive,white,427,y+12.5f,51,19,0.33f,slots[i]))return false;
+        if(name.size()>32)name=name.substr(0,29)+"...";
+        std::string status=m.status=="ERROR"?"Load failed":(m.status=="ACTIVE"?(m.enabled?"Running":"Running - restart to disable"):(m.enabled?"Restart to load":"Disabled"));
+        if(!R(i%2?cardB:cardA,59,y,362,24)
+           ||!R(lighter(i%2?cardB:cardA),59,y+23,362,1,1)
+           ||!R(state,59,y,2,24,1)||!R(listBG,65,y+2,20,20,1)
+           ||!L(name,white,0.43f,91,y+16,212,true,true)
+           ||!L(status,state,0.38f,91,y+6.5f,212,true)
+           ||!B("Info",inactive,white,337,y+12,43,18,0.29f,detailSlots[i])
+           ||!B(m.enabled?"ON":"OFF",m.enabled?RGB{45,110,75}:inactive,white,391,y+12,52,18,0.34f,slots[i]))return false;
+        if(!I("GJ_downloadsIcon_001.png",75,y+12,15)&&!L("M",accent,0.32f,75,y+12,16,false,true))return false;
     }
     size_t pages=std::max<size_t>(1,(visibleMods.size()+pageSize-1)/pageSize);
-    if(!R(frame,0,0,480,31)||!R(border,0,31,480,1)
-       ||!L(restartNeeded?"Restart required":"Local modules only",restartNeeded?amber:muted,0.43f,15,15,215,true)
-       ||!B("<",cardA,white,331,15,26,20,0.40f,prevClick)
-       ||!L(std::to_string(page+1)+" / "+std::to_string(pages),white,0.43f,365,15,41)
-       ||!B(">",cardA,white,398,15,26,20,0.40f,nextClick)
-       ||!B("Close",selected,white,445,15,54,20,0.32f,closeClick))return false;
+    if(!R(RGB{58,44,83},55,40,370,23)
+       ||!L(std::to_string(all.size())+" installed / "+std::to_string(enabledCount)+" enabled",muted,0.37f,64,51,215,true)
+       ||!B("<",inactive,white,326,51,24,18,0.38f,prevClick)
+       ||!L(std::to_string(page+1)+" / "+std::to_string(pages),white,0.42f,361,51,42)
+       ||!B(">",inactive,white,396,51,24,18,0.38f,nextClick)
+       ||!B("Sync",cardA,white,451,140,43,22,0.29f,reloadClick)
+       ||!B("Import",cardA,white,28,140,44,22,0.28f,importHelp)
+       ||!L(restartNeeded?"Restart required to apply changes":"Local modules / Independent ARM64 host",restartNeeded?amber:muted,0.42f,240,19,400))return false;
     api.add(panel,menu,3,0);
     void* children=api.children(layer);
     if(children){unsigned n=api.count(children);for(unsigned i=0;i<n&&i<256;++i){
         auto* child=api.at(children,i);
         if(exactType(child,api.ccMenuVtable)&&api.enabled(child)){disabledMenus.push_back(child);api.setEnabled(child,false);}
     }}
-    api.add(layer,panel,200,panelTag);managerOwner=layer;log("MOD_MANAGER_STYLED_OPENED");return true;
+    api.add(layer,panel,200,panelTag);managerOwner=layer;log("MOD_MANAGER_LIBRARY_OPENED");return true;
 }
 bool openManager(void* layer,Size win){
     if(styleReady){
@@ -357,7 +390,7 @@ void opened(void*,void*){
     if(managerReady){request=Request::Open;page=0;filter=Filter::All;return;}
 
     log("NATIVE_MENU_CLICKED");
-    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Independent ARM64 host\nNative Cocos2d interface\nGD 2.209 | Preview 0.5.5\nManager symbols unavailable"),"Close",nullptr);
+    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Independent ARM64 host\nNative Cocos2d interface\nGD 2.209 | Preview 0.5.6\nManager symbols unavailable"),"Close",nullptr);
     if(popup){api.show(popup);log("NATIVE_MENU_OPENED");}
 }
 
@@ -410,29 +443,15 @@ FoundRow findBottomRow(void* layer,Size win){
     }
     return best;
 }
-std::string uiTexture(const char* file){
-    auto slash=modsDirectory.find_last_of('/');
-    if(slash==std::string::npos)return {};
-    return modsDirectory.substr(0,slash)+"/mucho-ui-v6.1.0/"+file;
+void* gameSprite(const char* name){
+    if(!mainButtonReady)return nullptr;
+    auto* cache=api.frameCache();
+    return cache&&api.frameByName(cache,name)?api.frameSprite(name):nullptr;
 }
 void* makeMainButton(void* layer,float desiredWidth){
     if(!std::isfinite(desiredWidth)||desiredWidth<10||desiredWidth>120)return nullptr;
-    void* sprite=nullptr;void* logo=nullptr;
-    if(textureReady){
-        sprite=api.fileSprite(uiTexture("baseCircle_MediumAlt_Green.png").c_str());
-        logo=api.fileSprite(uiTexture("geode-logo-outline-gold.png").c_str());
-        if(sprite&&logo)log("ORIGINAL_GEODE_BUTTON_TEXTURES_READY");
-        else {sprite=nullptr;logo=nullptr;log("ORIGINAL_GEODE_BUTTON_TEXTURES_UNAVAILABLE");}
-    }
-    if(!sprite||!logo){
-        auto* cache=api.frameCache();
-        if(!cache||!api.frameByName(cache,"GJ_plainBtn_001.png"))return nullptr;
-        sprite=api.frameSprite("GJ_plainBtn_001.png");
-        // An existing GD glyph is the offline compatibility fallback, not a custom M.
-        if(api.frameByName(cache,"GJ_downloadsIcon_001.png"))
-            logo=api.frameSprite("GJ_downloadsIcon_001.png");
-        if(!logo)logo=api.label("Mods","bigFont.fnt");
-    }
+    auto* sprite=gameSprite("GJ_plainBtn_001.png");
+    auto* logo=api.label("M","bigFont.fnt");
     if(!sprite||!logo)return nullptr;
     const Size& base=api.contentSize(sprite);const Size& glyph=api.contentSize(logo);
     if(!std::isfinite(base.w)||!std::isfinite(base.h)||!std::isfinite(glyph.w)||!std::isfinite(glyph.h)
@@ -441,6 +460,7 @@ void* makeMainButton(void* layer,float desiredWidth){
     // CCMenuItemSpriteExtra::init uses the sprite's scaled dimensions for its hitbox.
     api.scale(logo,std::min(base.w*0.64f/glyph.w,base.h*0.64f/glyph.h));
     api.position(logo,base.w/2,base.h*0.53f);
+    if(styleReady){const unsigned char gold[]={255,218,94};api.labelColor(logo,gold);}
     api.add(sprite,logo,2,0);
     api.scale(sprite,desiredWidth/base.w);
     return api.extraItem(sprite,nullptr,layer,{opened,0});
@@ -487,7 +507,6 @@ void tick(){
         bound=true;log("ENGINE_SYMBOLS_READY");
         mainButtonReady=bindMainButton(h);log(mainButtonReady?"MAIN_BUTTON_SYMBOLS_READY":"MAIN_BUTTON_SYMBOLS_UNAVAILABLE");
         geometryReady=mainButtonReady&&bindMainGeometry(h);
-        textureReady=mainButtonReady&&sym(h,api.fileSprite,"_ZN7cocos2d8CCSprite6createEPKc");
         managerReady=bindManager(h);
         if(managerReady){mucho::configure(modsDirectory,fingerprint,h);log("MOD_MANAGER_SYMBOLS_READY");styleReady=bindStyle(h);log(styleReady?"MOD_MANAGER_STYLE_READY":"MOD_MANAGER_STYLE_UNAVAILABLE");}
     }
