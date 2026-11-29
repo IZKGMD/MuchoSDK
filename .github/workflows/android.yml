@@ -42,12 +42,21 @@ jobs:
             mkdir -p "$ASSET"
             cp "build/$ABI/libmucho_cocos.so" "$ASSET/"
           done
+          mkdir -p launcher/android/app/src/main/assets/modern-libs/arm64-v8a
+          cp build/arm64-v8a/libmucho_modern.so launcher/android/app/src/main/assets/modern-libs/arm64-v8a/
+          readelf -lW build/arm64-v8a/libmucho_modern.so | gawk '/LOAD/ { if (strtonum($NF)<16384) exit 1; n++ } END { if (!n) exit 1 }'
       - name: Compile frame callback dex
         run: |
           mkdir -p build/probe-classes build/probe-dex launcher/android/app/src/main/assets
           javac --release 8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d build/probe-classes launcher/android/probe/space/muchogdps/bootstrap/FrameProbe.java
           "$ANDROID_HOME/build-tools/35.0.0/d8" --min-api 23 --lib "$ANDROID_HOME/platforms/android-35/android.jar" --output build/probe-dex build/probe-classes/space/muchogdps/bootstrap/FrameProbe.class
           cp build/probe-dex/classes.dex launcher/android/app/src/main/assets/frame-probe.dex
+      - name: Compile independent modern bridge dex
+        run: |
+          mkdir -p build/modern-classes build/modern-dex
+          javac --release 8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d build/modern-classes launcher/android/modern/space/muchogdps/modern/ModernBridge.java
+          "$ANDROID_HOME/build-tools/35.0.0/d8" --min-api 30 --lib "$ANDROID_HOME/platforms/android-35/android.jar" --output build/modern-dex build/modern-classes/space/muchogdps/modern/ModernBridge.class
+          cp build/modern-dex/classes.dex launcher/android/app/src/main/assets/modern-bridge.dex
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
@@ -62,6 +71,8 @@ jobs:
           done
           unzip -l "$APK" | grep "assets/frame-probe.dex"
           unzip -l "$APK" | grep "assets/probe-libs/x86/libmucho_cocos.so"
+          unzip -l "$APK" | grep "assets/modern-bridge.dex"
+          unzip -l "$APK" | grep "assets/modern-libs/arm64-v8a/libmucho_modern.so"
           cp "$APK" MuchoSDK-Launcher-debug.apk
           sha256sum MuchoSDK-Launcher-debug.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4

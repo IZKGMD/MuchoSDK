@@ -58,7 +58,7 @@ public final class MainActivity extends Activity {
             view.setPadding(dp(20),dp(20)+insets.getSystemWindowInsetTop(),dp(20),dp(12)+insets.getSystemWindowInsetBottom());return insets;
         });
         layout.addView(text("MuchoSDK",32,fg,true));
-        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.4.2 MODERN PREFLIGHT",12,accent,true));
+        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.5.0 STANDALONE HOST",12,accent,true));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(0,dp(16),0,dp(8));scroll.addView(content);
         layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -76,7 +76,11 @@ public final class MainActivity extends Activity {
         pick=action("Inspect game APK",v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK);});
         pick.setEnabled(!inspecting);content.addView(pick);
         if(android.os.Build.VERSION.SDK_INT<=27)content.addView(action("Launch with MuchoSDK (GD 1.81 x86)",v->chooseGame(true)));
-        if(android.os.Build.VERSION.SDK_INT>=30)content.addView(action("Modern ARM64 compatibility test",v->chooseModernGame()));
+        if(android.os.Build.VERSION.SDK_INT>=30){
+            content.addView(action("Launch GD 2.209 with MuchoSDK (ARM64)",v->chooseModernGame(true)));
+            content.addView(action("Modern ARM64 compatibility test",v->chooseModernGame(false)));
+            content.addView(action("Last hosted session report",v->showModernReport()));
+        }
         content.addView(action("Launch without SDK",v->chooseGame(false)));
         content.addView(action("Prepare legacy test APK (FrameProbe)",v->{
             if(preparingProbe){Toast.makeText(this,"A test build is already running",Toast.LENGTH_SHORT).show();return;}
@@ -87,7 +91,7 @@ public final class MainActivity extends Activity {
                     startActivityForResult(i,PROBE_INPUT);
                 }).show();
         }));
-        content.addView(text("Modern test checks resources and native exports without executing the game engine. Legacy hosted launch remains available on older Android.",13,accent,false));
+        content.addView(text("Standalone host preview: exact GD 2.209 ARM64 build, original APK unchanged. Separate saves. No Geode.",13,accent,false));
         report=text(inspecting?"Inspecting…":lastReport,14,fg,false);report.setTextIsSelectable(true);report.setPadding(dp(12),dp(12),dp(12),dp(12));report.setBackground(rounded(panel));content.addView(report);
     }
     private void diagnostics(){
@@ -279,7 +283,7 @@ public final class MainActivity extends Activity {
         }).start();
     }
 
-    private void chooseModernGame(){
+    private void chooseModernGame(boolean launch){
         Map<String,String> all=new TreeMap<>(), likely=new TreeMap<>();
         PackageManager pm=getPackageManager();
         for(ResolveInfo ri:pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)){
@@ -287,18 +291,33 @@ public final class MainActivity extends Activity {
             String label=ri.loadLabel(pm).toString();all.put(pkg,label);
             if(GameDetection.matches(pkg)||GameDetection.matches(label)||pkg.equals(inspectedPackage))likely.put(pkg,label);
         }
-        showModernChoices(likely.isEmpty()?all:likely,all,!likely.isEmpty());
+        showModernChoices(likely.isEmpty()?all:likely,all,!likely.isEmpty(),launch);
     }
-    private void showModernChoices(Map<String,String> choices,Map<String,String> all,boolean filtered){
+    private void showModernChoices(Map<String,String> choices,Map<String,String> all,boolean filtered,boolean launch){
         if(choices.isEmpty()){Toast.makeText(this,"No launchable apps found",Toast.LENGTH_LONG).show();return;}
         List<String> ids=new ArrayList<>(choices.keySet());String[] labels=new String[ids.size()];
         for(int i=0;i<ids.size();i++)labels[i]=choices.get(ids.get(i))+"\n"+ids.get(i);
-        AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("Select game for read-only ARM64 test").setItems(labels,(d,i)->{
+        AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle(launch?"Select trusted GD 2.209":"Select game for read-only ARM64 test").setItems(labels,(d,i)->{
             String pkg=ids.get(i);
             debug.log("MODERN_PREFLIGHT_REQUEST",pkg);
-            startActivity(new Intent(this,ModernPreflightActivity.class).putExtra("gamePackage",pkg));
+            if(launch)new AlertDialog.Builder(this).setTitle("Standalone game host — preview")
+                .setMessage("Run this trusted installed game inside MuchoSDK. Saves are separate from the original app. Runtime is experimental and may crash. The game APK is not changed.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Launch",(confirm,w)->startActivity(new Intent(this,ModernHostEntry.class).putExtra("gamePackage",pkg))).show();
+            else startActivity(new Intent(this,ModernPreflightActivity.class).putExtra("gamePackage",pkg));
         }).setNegativeButton("Cancel",null);
-        if(filtered)b.setNeutralButton("Show all",(d,w)->showModernChoices(all,all,false));
+        if(filtered)b.setNeutralButton("Show all",(d,w)->showModernChoices(all,all,false,launch));
         b.show();
+    }
+
+    private void showModernReport(){
+        String report;
+        try(java.io.InputStream in=new java.io.FileInputStream(new java.io.File(getFilesDir(),"modern-session.txt"))){
+            java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+            LocalTestApk.transfer(in,out,1024*1024);
+            report=out.toString("UTF-8");
+        }catch(Exception e){report="No hosted session yet: "+e;}
+        final String text=report;
+        new AlertDialog.Builder(this).setTitle("Modern host session").setMessage(text).setPositiveButton("Close",null)
+            .setNeutralButton("Share",(d,w)->startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text),"Share host report"))).show();
     }
 }

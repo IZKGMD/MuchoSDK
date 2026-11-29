@@ -6,10 +6,12 @@
     <package android:name="com.robtopx.geometryjump" />
     <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
   </queries>
-  <application android:label="MuchoSDK" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false">
+  <application android:appComponentFactory=".MuchoComponentFactory" android:label="MuchoSDK" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false">
     <activity android:name=".LegacyHostEntry" android:exported="false" android:process=":legacyhost" android:screenOrientation="landscape"/>
     <activity android:name=".HostedGameActivity" android:exported="false" android:process=":legacyhost" android:screenOrientation="landscape" android:configChanges="orientation|screenSize|keyboardHidden" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"/>
     <activity android:name=".ModernPreflightActivity" android:exported="false" android:process=":modernprobe"/>
+    <activity android:name=".ModernHostEntry" android:exported="false" android:process=":modernhost" android:screenOrientation="landscape"/>
+    <activity android:name=".ModernGameActivity" android:exported="false" android:process=":modernhost" android:screenOrientation="landscape" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|density|keyboard|navigation|uiMode|locale|fontScale|layoutDirection" android:windowSoftInputMode="stateAlwaysHidden" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"/>
     <activity android:name=".MainActivity" android:exported="true">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>
