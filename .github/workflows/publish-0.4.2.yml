@@ -1,0 +1,26 @@
+name: Publish 0.4.2 test APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-0.4.2.yml'
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Retrieve verified build
+        run: |
+          gh run download 46279090876 --name MuchoSDK-Launcher-Android --dir dist
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          mv MuchoSDK-Launcher-debug.apk MuchoSDK-0.4.2.apk
+      - name: Publish APK
+        run: |
+          gh release create v0.4.2-preflight dist/MuchoSDK-0.4.2.apk --target fc0bc5ada7f19ca2d9797ce98ec88d5b6b3a5e74 --title "MuchoSDK 0.4.2 Modern Preflight" --notes "Read-only ARM64 compatibility and resource loading test on Android 11+. No modern game host or mod execution yet." --prerelease
