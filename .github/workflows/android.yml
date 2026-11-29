@@ -59,6 +59,16 @@ jobs:
           javac --release 8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d build/modern-classes launcher/android/modern/space/muchogdps/modern/ModernBridge.java
           "$ANDROID_HOME/build-tools/35.0.0/d8" --min-api 30 --lib "$ANDROID_HOME/platforms/android-35/android.jar" --output build/modern-dex build/modern-classes/space/muchogdps/modern/ModernBridge.class
           cp build/modern-dex/classes.dex launcher/android/app/src/main/assets/modern-bridge.dex
+      - name: Fetch pinned open-licensed Geode UI resources
+        run: |
+          root="https://raw.githubusercontent.com/geode-sdk/geode/2c0cff17d903d2dff7e416e63a009e7cd6f9039a"
+          dir="launcher/android/app/src/main/assets/geode-ui"
+          mkdir -p "$dir"
+          curl -fLsS --retry 3 "$root/loader/resources/blanks/baseCircle_MediumAlt_Green.png" -o "$dir/baseCircle_MediumAlt_Green.png"
+          curl -fLsS --retry 3 "$root/loader/resources/logos/geode-logo-outline-gold.png" -o "$dir/geode-logo-outline-gold.png"
+          curl -fLsS --retry 3 "$root/LICENSE.txt" -o "$dir/LICENSE.txt"
+          test "$(git hash-object "$dir/baseCircle_MediumAlt_Green.png")" = c9f83a613a278611860eaefdfa0a70527d59c6ba
+          test "$(git hash-object "$dir/geode-logo-outline-gold.png")" = 5e27cc858ebf50812056a0444e10c276cf6833c3
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
@@ -76,6 +86,9 @@ jobs:
           unzip -l "$APK" | grep "assets/modern-bridge.dex"
           unzip -l "$APK" | grep "assets/modern-libs/arm64-v8a/libmucho_modern.so"
           unzip -l "$APK" | grep "assets/modern-libs/arm64-v8a/mucho-demo.so"
+          unzip -l "$APK" | grep "assets/geode-ui/baseCircle_MediumAlt_Green.png"
+          unzip -l "$APK" | grep "assets/geode-ui/geode-logo-outline-gold.png"
+          unzip -l "$APK" | grep "assets/geode-ui/LICENSE.txt"
           cp "$APK" MuchoSDK-Launcher-debug.apk
           sha256sum MuchoSDK-Launcher-debug.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4

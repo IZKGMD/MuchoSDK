@@ -29,6 +29,13 @@ struct Size {
     Size(const Size& other):w(other.w),h(other.h){}
 };
 static_assert(sizeof(Size)==8,"CCSize layout");
+// The two coordinate conversion exports construct CCPoint via x8, just like CCSize.
+struct Point {
+    float x,y;
+    Point(float a,float b):x(a),y(b){}
+    Point(const Point& other):x(other.x),y(other.y){}
+};
+static_assert(sizeof(Point)==8,"CCPoint layout");
 struct MemberCallback {void(*fn)(void*,void*);uintptr_t adjustment;};
 static_assert(sizeof(MemberCallback)==16,"AArch64 member callback ABI");
 struct API {
@@ -67,8 +74,11 @@ struct API {
     bool (*visible)(void*);
     void (*setTag)(void*,int);
     void* extraVtable;
+    void* (*fileSprite)(const char*);
+    Point (*worldAR)(void*,const Point&);
+    Point (*localPoint)(void*,const Point&);
 } api{};
-bool bound=false,failed=false,managerReady=false,styleReady=false,mainButtonReady=false;
+bool bound=false,failed=false,managerReady=false,styleReady=false,mainButtonReady=false,geometryReady=false,textureReady=false;
 template<class T> bool sym(void* engine,T& out,const char* name){
     out=reinterpret_cast<T>(dlsym(engine,name));
     if(!out){log(name);return false;}return true;
@@ -122,6 +132,10 @@ bool bindMainButton(void* h){
         &&sym(h,api.scaleX,"_ZN7cocos2d6CCNode9getScaleXEv")
         &&sym(h,api.visible,"_ZN7cocos2d6CCNode9isVisibleEv")
         &&sym(h,api.setTag,"_ZN7cocos2d8CCObject6setTagEi");
+}
+bool bindMainGeometry(void* h){
+    return sym(h,api.worldAR,"_ZN7cocos2d6CCNode21convertToWorldSpaceARERKNS_7CCPointE")
+        &&sym(h,api.localPoint,"_ZN7cocos2d6CCNode18convertToNodeSpaceERKNS_7CCPointE");
 }
 enum class Request {None,Open,Close,Refresh};
 enum class Filter {All,Enabled,Issues};
@@ -343,7 +357,7 @@ void opened(void*,void*){
     if(managerReady){request=Request::Open;page=0;filter=Filter::All;return;}
 
     log("NATIVE_MENU_CLICKED");
-    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Independent ARM64 host\nNative Cocos2d interface\nGD 2.209 | Preview 0.5.4\nManager symbols unavailable"),"Close",nullptr);
+    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Independent ARM64 host\nNative Cocos2d interface\nGD 2.209 | Preview 0.5.5\nManager symbols unavailable"),"Close",nullptr);
     if(popup){api.show(popup);log("NATIVE_MENU_OPENED");}
 }
 
@@ -358,79 +372,111 @@ bool mainButtonPresent(void* layer){
     }
     return false;
 }
-void* bottomMenu(void* layer){
-    void* children=api.children(layer);if(!children)return nullptr;
-    unsigned n=api.count(children),seen=0;
-    for(unsigned i=0;i<n&&i<256;++i){
-        void* child=api.at(children,i);
-        if(exactType(child,api.ccMenuVtable)&&++seen==2)return child;
+struct FoundRow {
+    void* menu=nullptr;
+    std::vector<void*> nodes;
+    std::vector<mucho::RowItem> positions;
+    mucho::RowPlan plan;
+};
+bool finite(Point p){return std::isfinite(p.x)&&std::isfinite(p.y);}
+FoundRow findBottomRow(void* layer,Size win){
+    FoundRow best;
+    if(!geometryReady)return best;
+    auto* children=api.children(layer);if(!children)return best;
+    for(unsigned i=0;i<api.count(children)&&i<256;++i){
+        auto* menu=api.at(children,i);
+        if(!exactType(menu,api.ccMenuVtable)||!api.visible(menu))continue;
+        auto* items=api.children(menu);if(!items)continue;
+        FoundRow candidate;candidate.menu=menu;
+        for(unsigned j=0;j<api.count(items)&&j<64;++j){
+            auto* item=api.at(items,j);
+            if(!exactType(item,api.extraVtable)||!api.visible(item))continue;
+            auto center=api.worldAR(item,Point(0,0));
+            const Size& sz=api.contentSize(item);
+            if(!finite(center)||!std::isfinite(sz.w)||sz.w<=0||sz.w>1024)continue;
+            auto edge=api.worldAR(item,Point(sz.w/2,0));
+            float width=2*std::abs(edge.x-center.x);
+            if(!finite(edge)||!mucho::isStockRowCandidate(center.x,center.y,width,win.w,win.h))continue;
+            candidate.nodes.push_back(item);
+            candidate.positions.push_back({center.x,center.y,width});
+        }
+        if(candidate.nodes.size()!=3&&candidate.nodes.size()!=4)continue;
+        float middle=0;
+        for(auto p:candidate.positions)middle+=p.x;
+        middle/=candidate.positions.size();
+        if(std::abs(middle-win.w/2)>win.w*0.09f)continue;
+        candidate.plan=mucho::planMainRow(candidate.positions,win.w,1.f);
+        if(candidate.plan.valid&&candidate.nodes.size()>best.nodes.size())best=std::move(candidate);
     }
-    return nullptr;
+    return best;
 }
-void* makeMainButton(void* layer){
-    auto* cache=api.frameCache();
-    if(!cache||!api.frameByName(cache,"GJ_plainBtn_001.png"))return nullptr;
-    auto* sprite=api.frameSprite("GJ_plainBtn_001.png");
-    auto* logo=api.label("M","bigFont.fnt");
+std::string uiTexture(const char* file){
+    auto slash=modsDirectory.find_last_of('/');
+    if(slash==std::string::npos)return {};
+    return modsDirectory.substr(0,slash)+"/mucho-ui-v6.1.0/"+file;
+}
+void* makeMainButton(void* layer,float desiredWidth){
+    if(!std::isfinite(desiredWidth)||desiredWidth<10||desiredWidth>120)return nullptr;
+    void* sprite=nullptr;void* logo=nullptr;
+    if(textureReady){
+        sprite=api.fileSprite(uiTexture("baseCircle_MediumAlt_Green.png").c_str());
+        logo=api.fileSprite(uiTexture("geode-logo-outline-gold.png").c_str());
+        if(sprite&&logo)log("ORIGINAL_GEODE_BUTTON_TEXTURES_READY");
+        else {sprite=nullptr;logo=nullptr;log("ORIGINAL_GEODE_BUTTON_TEXTURES_UNAVAILABLE");}
+    }
+    if(!sprite||!logo){
+        auto* cache=api.frameCache();
+        if(!cache||!api.frameByName(cache,"GJ_plainBtn_001.png"))return nullptr;
+        sprite=api.frameSprite("GJ_plainBtn_001.png");
+        // An existing GD glyph is the offline compatibility fallback, not a custom M.
+        if(api.frameByName(cache,"GJ_downloadsIcon_001.png"))
+            logo=api.frameSprite("GJ_downloadsIcon_001.png");
+        if(!logo)logo=api.label("Mods","bigFont.fnt");
+    }
     if(!sprite||!logo)return nullptr;
     const Size& base=api.contentSize(sprite);const Size& glyph=api.contentSize(logo);
     if(!std::isfinite(base.w)||!std::isfinite(base.h)||!std::isfinite(glyph.w)||!std::isfinite(glyph.h)
-       ||base.w<8||base.h<8||base.w>512||base.h>512||glyph.w<=0||glyph.h<=0)return nullptr;
-    api.scale(logo,std::min(base.w*0.58f/glyph.w,base.h*0.55f/glyph.h));
-    api.position(logo,base.w/2,base.h/2+base.h*0.025f);
+       ||base.w<8||base.h<8||base.w>1024||base.h>1024||glyph.w<=0||glyph.h<=0)return nullptr;
+    // Match the native row width, scaling the sprite before creating the menu item.
+    // CCMenuItemSpriteExtra::init uses the sprite's scaled dimensions for its hitbox.
+    api.scale(logo,std::min(base.w*0.64f/glyph.w,base.h*0.64f/glyph.h));
+    api.position(logo,base.w/2,base.h*0.53f);
     api.add(sprite,logo,2,0);
+    api.scale(sprite,desiredWidth/base.w);
     return api.extraItem(sprite,nullptr,layer,{opened,0});
 }
 bool installMainButton(void* layer,Size win){
     if(!mainButtonReady)return false;
-    auto* menu=bottomMenu(layer);
-    if(menu&&api.visible(menu)){
-        auto* items=api.children(menu);
-        unsigned n=items?api.count(items):0;
-        std::vector<void*> nodes;
-        std::vector<mucho::RowItem> positions;
-        if(n==3||n==4){
-            for(unsigned i=0;i<n;++i){
-                auto* item=api.at(items,i);
-                if(!exactType(item,api.extraVtable)||!api.visible(item)){nodes.clear();break;}
-                const Size& sz=api.contentSize(item);
-                positions.push_back({api.x(item),api.y(item),sz.w*std::abs(api.scaleX(item))});
-                nodes.push_back(item);
-            }
-        }
-        if(nodes.size()==n){
-            auto plan=mucho::planMainRow(positions,win.w,std::abs(api.scaleX(menu)));
-            if(plan.valid){
-                auto* button=makeMainButton(layer);
+    auto row=findBottomRow(layer,win);
+    if(row.plan.valid){
+        auto p0=api.worldAR(row.menu,Point(0,0)),p1=api.worldAR(row.menu,Point(1,0));
+        float parentScale=std::abs(p1.x-p0.x);
+        if(finite(p0)&&finite(p1)&&parentScale>0.1f&&parentScale<3.f){
+            auto pos=api.localPoint(row.menu,Point(row.plan.newX,row.plan.y));
+            std::vector<Point> old;
+            for(size_t i=0;i<row.nodes.size();++i)
+                old.push_back(api.localPoint(row.menu,Point(row.plan.oldX[i],row.positions[i].y)));
+            if(finite(pos)&&std::all_of(old.begin(),old.end(),finite)){
+                auto* button=makeMainButton(layer,row.plan.maxButtonWidth/parentScale);
                 if(button){
-                    const Size& sz=api.contentSize(button);
-                    if(std::isfinite(sz.w)&&sz.w>0){
-                        float scale=std::min(1.f,plan.maxButtonWidth/sz.w);
-                        if(scale>=0.5f){
-                            api.scale(button,scale);
-                            api.position(button,plan.newX,plan.y);
-                            api.menuAdd(menu,button);
-                            api.setTag(button,tag);
-                            for(size_t i=0;i<nodes.size();++i)api.position(nodes[i],plan.oldX[i],positions[i].y);
-                            log("NATIVE_MAIN_ROW_BUTTON_ATTACHED");return true;
-                        }
-                    }
+                    api.position(button,pos.x,pos.y);
+                    api.menuAdd(row.menu,button);api.setTag(button,tag);
+                    for(size_t i=0;i<row.nodes.size();++i)api.position(row.nodes[i],old[i].x,old[i].y);
+                    log("NATIVE_MAIN_ROW_BUTTON_ATTACHED");return true;
                 }
             }
         }
     }
-    // A changed row or unknown geometry must not reposition stock buttons.
-    // Keep the native circular button in a separate menu as a compatibility fallback.
-    auto* button=makeMainButton(layer);
-    auto* separate=api.menu();
-    if(!button||!separate)return false;
-    const Size& sz=api.contentSize(button);
-    if(!std::isfinite(sz.w)||sz.w<=0)return false;
-    api.scale(button,std::min(1.f,34.f/sz.w));
-    api.position(separate,win.w-54.f,26.f);
-    api.menuAdd(separate,button);
-    api.add(layer,separate,100,tag);
-    log("NATIVE_MAIN_CIRCLE_FALLBACK");return true;
+    // Device screenshot 1536x709: stock circles are 104px wide, centered at
+    // y=99px from bottom, with a 125px center pitch. Use height-normalized
+    // proportions, not the old lower-right corner which overlapped News.
+    auto fallback=mucho::fallbackMainButton(win.w,win.h);
+    auto* button=makeMainButton(layer,fallback.width);
+    auto* separate=api.menu();if(!button||!separate)return false;
+    auto pos=geometryReady?api.localPoint(layer,Point(fallback.x,fallback.y)):Point(fallback.x,fallback.y);
+    if(!finite(pos))return false;
+    api.position(separate,pos.x,pos.y);api.menuAdd(separate,button);
+    api.add(layer,separate,100,tag);log("NATIVE_MAIN_ALIGNED_FALLBACK");return true;
 }
 void tick(){
     if(failed)return;
@@ -440,6 +486,8 @@ void tick(){
         if(!bind(h)){failed=true;log("MENU_SYMBOLS_FAILED");return;}
         bound=true;log("ENGINE_SYMBOLS_READY");
         mainButtonReady=bindMainButton(h);log(mainButtonReady?"MAIN_BUTTON_SYMBOLS_READY":"MAIN_BUTTON_SYMBOLS_UNAVAILABLE");
+        geometryReady=mainButtonReady&&bindMainGeometry(h);
+        textureReady=mainButtonReady&&sym(h,api.fileSprite,"_ZN7cocos2d8CCSprite6createEPKc");
         managerReady=bindManager(h);
         if(managerReady){mucho::configure(modsDirectory,fingerprint,h);log("MOD_MANAGER_SYMBOLS_READY");styleReady=bindStyle(h);log(styleReady?"MOD_MANAGER_STYLE_READY":"MOD_MANAGER_STYLE_UNAVAILABLE");}
     }
@@ -481,7 +529,8 @@ void tick(){
         log("MENU_BUTTON_READY");
         void* menu=api.menu();if(!menu)return;
         log("MENU_CONTAINER_READY");
-        api.position(menu,win.w-48.f,16.f);
+        auto fallback=mucho::fallbackMainButton(win.w,win.h);
+        api.position(menu,fallback.x,fallback.y);
         log("MENU_ADD_BUTTON");
         api.menuAdd(menu,button);
         log("MENU_ATTACH_TO_LAYER");

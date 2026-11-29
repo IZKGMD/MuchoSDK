@@ -4,6 +4,16 @@
 #include <cmath>
 namespace mucho {
 struct RowItem{float x,y,width;};
+inline bool isStockRowCandidate(float x,float y,float width,float w,float h){
+    return std::isfinite(x)&&std::isfinite(y)&&std::isfinite(width)&&w>0&&h>0&&
+        x>w*0.24f&&x<w*0.76f&&y>h*0.07f&&y<h*0.23f&&
+        width>h*0.09f&&width<h*0.21f;
+}
+inline RowItem fallbackMainButton(float w,float h){
+    float width=std::min(h*0.147f,w*0.095f);
+    float x=std::min(w*0.76f,w*0.5f+h*0.44f);
+    return {x,h*0.14f,width};
+}
 struct RowPlan{
     bool valid=false;
     std::vector<float> oldX;
