@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "profiles": [
+    {
+      "id": "android-1.81-x86",
+      "version": "1.81",
+      "sha256": "fd96c652725d1aa04406e93c1ba7a6cbbb2c7fd9153f9722ea5b730573a72132",
+      "status": "fingerprint-only",
+      "game_capabilities": []
+    },
+    {
+      "id": "android-2.2.145-arm64",
+      "version": "2.2.145",
+      "sha256": "f85d71beaa23c13eb6df0f4a9a636f522a7caf309306ff831ef43f5580341e7b",
+      "status": "fingerprint-only",
+      "game_capabilities": []
+    }
+  ]
+}
