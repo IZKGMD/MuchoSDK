@@ -33,7 +33,7 @@ public final class MainActivity extends Activity {
     private LaunchDebug debug;
     private String selectedTab="Games";
     private boolean inspecting=false;
-    private final int bg=0xff10131a, panel=0xff202532, fg=0xffe7ebf5, accent=0xffa89bff;
+    private final int bg=0xff101017, panel=0xff21192e, fg=0xfff3f0f8, accent=0xffba9cee;
     private int dp(int value){return (int)(value*getResources().getDisplayMetrics().density+.5f);}
     private TextView text(String value,int size,int color,boolean bold){
         TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);
@@ -41,7 +41,7 @@ public final class MainActivity extends Activity {
         return t;
     }
     private GradientDrawable rounded(int color){
-        GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(14));return d;
+        GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(7));d.setStroke(dp(1),0xff3c354a);return d;
     }
     private Button action(String label,View.OnClickListener listener){
         Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextColor(fg);b.setBackground(rounded(panel));
@@ -57,8 +57,8 @@ public final class MainActivity extends Activity {
         layout.setOnApplyWindowInsetsListener((view,insets)->{
             view.setPadding(dp(20),dp(20)+insets.getSystemWindowInsetTop(),dp(20),dp(12)+insets.getSystemWindowInsetBottom());return insets;
         });
-        layout.addView(text("MuchoSDK",32,fg,true));
-        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.5.6 MOD MANAGER",12,accent,true));
+        layout.addView(text("MuchoSDK",28,fg,true));
+        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.5.7 STUDIO",12,accent,true));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(0,dp(16),0,dp(8));scroll.addView(content);
         layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
