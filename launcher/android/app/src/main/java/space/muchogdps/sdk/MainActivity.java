@@ -58,7 +58,7 @@ public final class MainActivity extends Activity {
             view.setPadding(dp(20),dp(20)+insets.getSystemWindowInsetTop(),dp(20),dp(12)+insets.getSystemWindowInsetBottom());return insets;
         });
         layout.addView(text("MuchoSDK",32,fg,true));
-        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.3.2 DEBUG",12,accent,true));
+        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.4.0 HOST TEST",12,accent,true));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(0,dp(16),0,dp(8));scroll.addView(content);
         layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -75,7 +75,8 @@ public final class MainActivity extends Activity {
         content.addView(text("Original and renamed GDPS clients",14,accent,false));
         pick=action("Inspect game APK",v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK);});
         pick.setEnabled(!inspecting);content.addView(pick);
-        content.addView(action("Launch installed game",v->chooseGame()));
+        content.addView(action("Launch with MuchoSDK (GD 1.81 x86)",v->chooseGame(true)));
+        content.addView(action("Launch without SDK",v->chooseGame(false)));
         content.addView(action("Prepare legacy test APK (FrameProbe)",v->{
             if(preparingProbe){Toast.makeText(this,"A test build is already running",Toast.LENGTH_SHORT).show();return;}
             new AlertDialog.Builder(this).setTitle("Create separate test APK?")
@@ -85,7 +86,7 @@ public final class MainActivity extends Activity {
                     startActivityForResult(i,PROBE_INPUT);
                 }).show();
         }));
-        content.addView(text("Launch uses the installed game's normal activity. Native mod hosting is not active.",13,accent,false));
+        content.addView(text("Legacy hosted launch is experimental and restricted to a verified build. Normal launch remains separate.",13,accent,false));
         report=text(inspecting?"Inspecting…":lastReport,14,fg,false);report.setTextIsSelectable(true);report.setPadding(dp(12),dp(12),dp(12),dp(12));report.setBackground(rounded(panel));content.addView(report);
     }
     private void diagnostics(){
@@ -182,7 +183,7 @@ public final class MainActivity extends Activity {
         }).start();
     }
 
-    private void chooseGame() {
+    private void chooseGame(boolean hosted) {
         PackageManager pm=getPackageManager();
         Intent query=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         Map<String,String> all=new TreeMap<>(), likely=new TreeMap<>();
@@ -197,16 +198,21 @@ public final class MainActivity extends Activity {
             all.putIfAbsent(inspectedPackage,inspectedPackage);
             likely.putIfAbsent(inspectedPackage,all.get(inspectedPackage));
         }
-        if(likely.isEmpty()) showChoices(all,false);
-        else showChoices(likely,true);
+        if(likely.isEmpty()) showChoices(all,false,hosted);
+        else showChoices(likely,true,hosted);
     }
-    private void showChoices(Map<String,String> choices,boolean filtered) {
+    private void showChoices(Map<String,String> choices,boolean filtered,boolean hosted) {
         if(choices.isEmpty()){Toast.makeText(this,"No launchable applications found",Toast.LENGTH_LONG).show();return;}
         List<String> ids=new ArrayList<>(choices.keySet());
         String[] labels=new String[ids.size()];
         for(int i=0;i<ids.size();i++)labels[i]=choices.get(ids.get(i))+"\n"+ids.get(i);
         AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(filtered?"Detected GD candidates":"Select custom client manually")
             .setItems(labels,(d,i)->{
+                if(hosted){
+                    String pkg=ids.get(i);
+                    debug.log("HOST_REQUEST",debug.describe(pkg));
+                    startActivity(new Intent(this,LegacyHostEntry.class).putExtra("gamePackage",pkg));return;
+                }
                 Intent launch=getPackageManager().getLaunchIntentForPackage(ids.get(i));
                 if(launch==null){Toast.makeText(this,"Application is no longer launchable",Toast.LENGTH_LONG).show();return;}
                 String pkg=ids.get(i);
@@ -221,7 +227,7 @@ public final class MainActivity extends Activity {
             for(ResolveInfo ri:getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)){
                 if(!ri.activityInfo.packageName.equals(getPackageName()))all.put(ri.activityInfo.packageName,ri.loadLabel(getPackageManager()).toString());
             }
-            showChoices(all,false);
+            showChoices(all,false,hosted);
         });
         dialog.show();
     }
@@ -233,7 +239,7 @@ public final class MainActivity extends Activity {
     private void debugPage(){
         selectedTab="Debug";content.removeAllViews();
         content.addView(text("Launch debugger",24,fg,true));
-        content.addView(text("Game host: NOT IMPLEMENTED\nMenu hook: NOT INSTALLED\nNo in-game UI or mod execution yet.",15,accent,true));
+        content.addView(text("Legacy host: experimental (see logcat MuchoSDK.Host / MuchoSDK.Game).\nNo general mod execution yet.",15,accent,true));
         content.addView(action("Refresh report",v->debugPage()));
         content.addView(action("Share debug report",v->{
             Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain");
