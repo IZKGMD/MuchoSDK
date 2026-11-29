@@ -25,7 +25,7 @@ inline RowPlan planMainRow(const std::vector<RowItem>& items,float viewport,floa
     std::sort(xs.begin(),xs.end());
     float step=(xs.back()-xs.front())/(xs.size()-1);
     if(step<10||step>160||step<maxWidth*0.75f)return p;
-    for(size_t i=1;i<xs.size();++i)if(std::abs((xs[i]-xs[i-1])-step)>step*0.2f)return p;
+    for(size_t i=1;i<xs.size();++i)if(std::abs((xs[i]-xs[i-1])-step)>step*0.15f)return p;
     if((step*items.size()+maxWidth)*menuScale>viewport*0.66f)return p;
     for(auto i:items)p.oldX.push_back(i.x-step/2);
     p.newX=xs.back()+step/2;p.y=items.front().y;
