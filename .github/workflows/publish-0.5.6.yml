@@ -1,0 +1,34 @@
+name: Publish standalone 0.5.6 APK
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-0.5.6.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Require successful builds
+        run: |
+          gh run watch 46302089456 --exit-status --interval 5
+          gh run watch 46302089437 --exit-status --interval 5
+      - name: Retrieve verified APK
+        run: |
+          gh run download 46302089437 --name MuchoSDK-Launcher-Android --dir dist
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          mv MuchoSDK-Launcher-debug.apk MuchoSDK-0.5.6-standalone.apk
+          if unzip -Z1 MuchoSDK-0.5.6-standalone.apk | grep -q '^assets/geode-ui/'; then
+            echo 'Unexpected upstream branding assets'; exit 1
+          fi
+          sha256sum MuchoSDK-0.5.6-standalone.apk > SHA256SUMS.txt
+      - name: Publish preview
+        run: |
+          gh release create v0.5.6-standalone dist/MuchoSDK-0.5.6-standalone.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "MuchoSDK 0.5.6 Mod Library" --notes "Build 37dcc9f649b2bf74201dd45cb6ffe7cfe9270a1e. Own M branding, centered mod library with horizontal tabs, details and native GD icons. Removes bundled Geode artwork. No Geode runtime. Physical device UI unverified." --prerelease
