@@ -5,6 +5,7 @@ on:
     paths:
       - 'launcher/android/**'
       - 'versions/catalog.json'
+      - 'native/**'
       - '.github/workflows/android.yml'
 permissions:
   contents: read
@@ -27,6 +28,17 @@ jobs:
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           test -x "$SDKMANAGER"
           "$SDKMANAGER" 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Build and bundle native SDK for four ABIs
+        run: |
+          NDK="$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          test -f "$NDK/build/cmake/android.toolchain.cmake"
+          for ABI in armeabi-v7a arm64-v8a x86 x86_64; do
+            cmake -S native -B "build/$ABI" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-23 -DANDROID_STL=c++_static -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
+            cmake --build "build/$ABI"
+            DEST="launcher/android/app/src/main/jniLibs/$ABI"
+            mkdir -p "$DEST"
+            cp "build/$ABI/libmucho_cocos.so" "$DEST/"
+          done
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
@@ -36,6 +48,9 @@ jobs:
         run: |
           APK=launcher/android/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          for ABI in armeabi-v7a arm64-v8a x86 x86_64; do
+            unzip -l "$APK" | grep "lib/$ABI/libmucho_cocos.so"
+          done
           cp "$APK" MuchoSDK-Launcher-debug.apk
           sha256sum MuchoSDK-Launcher-debug.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4

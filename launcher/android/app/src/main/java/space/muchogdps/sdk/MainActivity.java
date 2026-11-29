@@ -10,6 +10,11 @@ import java.util.*;
 import android.os.Bundle;
 import android.net.Uri;
 import android.widget.*;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.View;
+import android.view.WindowInsets;
 import java.io.*;
 import java.security.MessageDigest;
 import java.util.zip.ZipFile;
@@ -20,23 +25,106 @@ public final class MainActivity extends Activity {
     private TextView report;
     private Button pick;
     private String inspectedPackage;
-    private static final int PICK = 1;
+    private static final int PICK = 1, MOD = 2;
+    private LinearLayout layout, content;
+    private String lastReport="No APK inspected.";
+    private final int bg=0xff10131a, panel=0xff202532, fg=0xffe7ebf5, accent=0xffa89bff;
+    private int dp(int value){return (int)(value*getResources().getDisplayMetrics().density+.5f);}
+    private TextView text(String value,int size,int color,boolean bold){
+        TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);
+        if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        return t;
+    }
+    private GradientDrawable rounded(int color){
+        GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(14));return d;
+    }
+    private Button action(String label,View.OnClickListener listener){
+        Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextColor(fg);b.setBackground(rounded(panel));
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,dp(52));params.setMargins(0,dp(6),0,dp(6));b.setLayoutParams(params);
+        b.setOnClickListener(listener);return b;
+    }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        LinearLayout layout = new LinearLayout(this); layout.setOrientation(LinearLayout.VERTICAL);
-        int padding=(int)(20*getResources().getDisplayMetrics().density); layout.setPadding(padding,padding,padding,padding);
-        TextView title=new TextView(this); title.setText("MuchoSDK"); title.setTextSize(32); layout.addView(title);
-        TextView sub=new TextView(this); sub.setText("One SDK. Every Version.\nDeveloper preview • inventory only"); layout.addView(sub);
-        pick=new Button(this); pick.setText("Inspect game APK"); layout.addView(pick);
-        pick.setOnClickListener(v->{ Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT); i.setType("*/*"); i.addCategory(Intent.CATEGORY_OPENABLE); startActivityForResult(i,PICK); });
-        Button launch=new Button(this); launch.setText("Choose installed game"); layout.addView(launch);
-        launch.setOnClickListener(v->chooseGame());
-        report=new TextView(this); report.setTextIsSelectable(true); report.setText("Select a legally obtained APK. No files are modified.");
-        ScrollView scroll=new ScrollView(this); scroll.addView(report); layout.addView(scroll); setContentView(layout);
+        layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setBackgroundColor(bg);layout.setPadding(dp(20),dp(20),dp(20),dp(12));
+        layout.setOnApplyWindowInsetsListener((view,insets)->{
+            view.setPadding(dp(20),dp(20)+insets.getSystemWindowInsetTop(),dp(20),dp(12)+insets.getSystemWindowInsetBottom());return insets;
+        });
+        layout.addView(text("MuchoSDK",32,fg,true));
+        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.3.0 PREVIEW",12,accent,true));
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
+        content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(0,dp(16),0,dp(8));scroll.addView(content);
+        layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout nav=new LinearLayout(this);nav.setOrientation(LinearLayout.HORIZONTAL);
+        for(String name:new String[]{"Games","Mods","SDK"}){
+            Button b=action(name,v->{if(name.equals("Games"))games();else if(name.equals("Mods"))mods();else diagnostics();});
+            LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,dp(48),1);params.setMargins(dp(2),0,dp(2),0);nav.addView(b,params);
+        }
+        layout.addView(nav);setContentView(layout);games();
+    }
+    private void games(){
+        content.removeAllViews();content.addView(text("Game library",24,fg,true));
+        content.addView(text("Original and renamed GDPS clients",14,accent,false));
+        pick=action("Inspect game APK",v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK);});
+        content.addView(pick);
+        content.addView(action("Launch installed game",v->chooseGame()));
+        content.addView(text("Launch uses the installed game's normal activity. Native mod hosting is not active.",13,accent,false));
+        report=text(lastReport,14,fg,false);report.setTextIsSelectable(true);report.setPadding(dp(12),dp(12),dp(12),dp(12));report.setBackground(rounded(panel));content.addView(report);
+    }
+    private void diagnostics(){
+        content.removeAllViews();content.addView(text("Runtime diagnostics",24,fg,true));
+        content.addView(text(NativeBridge.status(),15,fg,false));
+        content.addView(text("APK inspection",20,accent,true));content.addView(text(lastReport,14,fg,false));
+    }
+    private JSONArray registry(){
+        try{return new JSONArray(getPreferences(MODE_PRIVATE).getString("mods","[]"));}catch(JSONException ex){return new JSONArray();}
+    }
+    private void save(JSONArray items){getPreferences(MODE_PRIVATE).edit().putString("mods",items.toString()).apply();}
+    private void mods(){
+        content.removeAllViews();content.addView(text("Local mod library",24,fg,true));
+        content.addView(text("Import .muchomod ZIP metadata. Enabled flags are preferences only; code is not executed.",14,accent,false));
+        content.addView(action("Import mod manifest",v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,MOD);}));
+        JSONArray items=registry();
+        if(items.length()==0)content.addView(text("No mods registered.",16,fg,false));
+        for(int i=0;i<items.length();i++){
+            final int index=i;JSONObject mod=items.optJSONObject(i);if(mod==null)continue;
+            LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(12),dp(10),dp(12),dp(10));card.setBackground(rounded(panel));
+            card.addView(text(mod.optString("name"),20,fg,true));
+            card.addView(text(mod.optString("id")+"  •  "+mod.optString("version"),13,accent,false));
+            Switch toggle=new Switch(this);toggle.setText("Requested enabled");toggle.setTextColor(fg);toggle.setChecked(mod.optBoolean("enabled"));
+            toggle.setOnCheckedChangeListener((b,checked)->{try{mod.put("enabled",checked);save(items);}catch(JSONException ignored){}});card.addView(toggle);
+            card.addView(action("Remove",v->{items.remove(index);save(items);mods();}));content.addView(card);
+            View spacer=new View(this);content.addView(spacer,new LinearLayout.LayoutParams(1,dp(8)));
+        }
+    }
+    private void importMod(Uri uri){
+        new Thread(()->{
+            String error=null; JSONObject manifest=null;
+            try(InputStream source=getContentResolver().openInputStream(uri);java.util.zip.ZipInputStream zip=new java.util.zip.ZipInputStream(source)){
+                java.util.zip.ZipEntry entry;int count=0;
+                while((entry=zip.getNextEntry())!=null){
+                    if(++count>128)throw new IOException("Too many entries before manifest");
+                    if(!entry.getName().equals("mod.json"))throw new IOException("Place mod.json first in archive");
+                    ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[4096];int n;
+                    while((n=zip.read(b))!=-1){if(out.size()+n>65536)throw new IOException("Manifest too large");out.write(b,0,n);}
+                    JSONObject raw=new JSONObject(out.toString("UTF-8"));
+                    String id=raw.getString("id"),name=raw.getString("name"),version=raw.getString("version");
+                    if(!id.matches("[a-zA-Z0-9_.-]{1,100}")||name.length()==0||name.length()>120||version.length()==0||version.length()>40)throw new IOException("Invalid mod metadata");
+                    manifest=new JSONObject().put("id",id).put("name",name).put("version",version).put("enabled",false);break;
+                }
+                if(manifest==null)throw new IOException("Missing mod.json");
+            }catch(Exception ex){error=ex.getMessage();}
+            final JSONObject result=manifest;final String reason=error;
+            runOnUiThread(()->{if(isDestroyed())return;if(result==null){Toast.makeText(this,"Import failed: "+reason,Toast.LENGTH_LONG).show();return;}
+                JSONArray items=registry();for(int j=0;j<items.length();j++){JSONObject item=items.optJSONObject(j);if(item!=null&&item.optString("id").equals(result.optString("id"))){Toast.makeText(this,"Mod already registered",Toast.LENGTH_LONG).show();return;}}
+                items.put(result);save(items);mods();
+            });
+        }).start();
     }
     @Override protected void onActivityResult(int req,int result,Intent data) {
         super.onActivityResult(req,result,data);
-        if(req!=PICK||result!=RESULT_OK||data==null||data.getData()==null)return;
+        if(result!=RESULT_OK||data==null||data.getData()==null)return;
+        if(req==MOD){importMod(data.getData());return;}
+        if(req!=PICK)return;
         Uri uri=data.getData(); inspectedPackage=null; pick.setEnabled(false); report.setText("Inspecting…");
         new Thread(()->{ String message; String candidate=null; File tmp=null;
             try {
@@ -59,9 +147,10 @@ public final class MainActivity extends Activity {
                     JSONArray a=new JSONObject(out.toString("UTF-8")).getJSONArray("profiles"); for(int j=0;j<a.length();j++){JSONObject item=a.getJSONObject(j);if(item.getString("sha256").equals(h.toString())){profile=item.getString("id")+" (fingerprint only)";break;}} }
                 boolean cocos=false; java.util.Set<String> abis=new java.util.TreeSet<>();try(ZipFile z=new ZipFile(tmp)){java.util.Enumeration<? extends java.util.zip.ZipEntry> entries=z.entries();while(entries.hasMoreElements()){String[] parts=entries.nextElement().getName().split("/");if(parts.length==3&&parts[0].equals("lib")&&parts[2].endsWith(".so")) {abis.add(parts[1]); if(parts[2].equals("libcocos2dcpp.so")||parts[2].equals("libcocos2d.so")) cocos=true;}}}
                 candidate=p.packageName;
-                message="Name: "+appLabel+"\nDetection: "+GameDetection.classify(p.packageName,appLabel,cocos,!profile.equals("Unknown build"))+"\nPackage: "+p.packageName+"\nVersion: "+p.versionName+"\nArchitectures: "+abis+"\nProfile: "+profile+"\nSHA-256: "+h+"\n\nGame hooks unavailable in this preview.";
+                String engine=ElfInspector.inspect(tmp,getCacheDir());
+                message="Name: "+appLabel+"\nDetection: "+GameDetection.classify(p.packageName,appLabel,cocos,!profile.equals("Unknown build"))+"\nPackage: "+p.packageName+"\nVersion: "+p.versionName+"\nArchitectures: "+abis+"\nProfile: "+profile+"\nSHA-256: "+h+"\n\nCocos2d exports (static only):"+engine+"\n\nGame hooks unavailable in this preview.";
             }catch(Exception ex){message="Inspection failed: "+ex.getMessage();} finally{if(tmp!=null)tmp.delete();}
-            final String done=message, detected=candidate;runOnUiThread(()->{if(!isDestroyed()){inspectedPackage=detected;report.setText(done);pick.setEnabled(true);}});
+            final String done=message, detected=candidate;runOnUiThread(()->{if(!isDestroyed()){inspectedPackage=detected;lastReport=done;report.setText(done);pick.setEnabled(true);}});
         }).start();
     }
 
