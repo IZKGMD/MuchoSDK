@@ -1,4 +1,4 @@
-name: Android launcher APK
+name: Android launcher APK (standalone host)
 on:
   workflow_dispatch:
   push:
