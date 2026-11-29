@@ -7,10 +7,15 @@
 namespace {
 constexpr const char* TAG="MuchoSDK.Game";
 bool reported=false;
+unsigned attempts=0;
 void report_once() {
-    if(reported) return;
+    if(reported || attempts>=120) return;
+    if(attempts++==0) __android_log_print(ANDROID_LOG_INFO,TAG,"FRAME_CALLBACK_ENTERED: native render thread callback active");
     mucho_cocos_report r{};
-    if(mucho_cocos_probe(&r)!=0 || !r.library_loaded) return;
+    if(mucho_cocos_probe(&r)!=0 || !r.library_loaded) {
+        if(attempts==120) __android_log_print(ANDROID_LOG_WARN,TAG,"COCOS_NOT_VISIBLE: no engine handle after 120 frames");
+        return;
+    }
     reported=true;
     __android_log_print(ANDROID_LOG_INFO,TAG,"GAME_PROCESS_CONNECTED: Cocos2d loaded, export mask=0x%x",r.found_mask);
     for(uint32_t i=0;i<MUCHO_SYMBOL_COUNT;++i) {

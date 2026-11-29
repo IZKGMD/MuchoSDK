@@ -14,25 +14,37 @@ import sys
 FRAME_CLASS = """ .class public final Lspace/muchogdps/bootstrap/FrameProbe;
 .super Ljava/lang/Object;
 
-.method static constructor <clinit>()V
-    .locals 1
-    const-string v0, "mucho_cocos"
-    invoke-static {v0}, Ljava/lang/System;->loadLibrary(Ljava/lang/String;)V
-    return-void
-.end method
+.field private static loaded:Z
+.field private static disabled:Z
 
 .method public static native tick()V
 .end method
 
 .method public static safeTick()V
-    .locals 1
+    .locals 2
+    sget-boolean v0, Lspace/muchogdps/bootstrap/FrameProbe;->disabled:Z
+    if-nez v0, :done
     :try_start
+    sget-boolean v0, Lspace/muchogdps/bootstrap/FrameProbe;->loaded:Z
+    if-nez v0, :tick
+    const-string v0, "mucho_cocos"
+    invoke-static {v0}, Ljava/lang/System;->loadLibrary(Ljava/lang/String;)V
+    const/4 v0, 0x1
+    sput-boolean v0, Lspace/muchogdps/bootstrap/FrameProbe;->loaded:Z
+    :tick
     invoke-static {}, Lspace/muchogdps/bootstrap/FrameProbe;->tick()V
     :try_end
     .catch Ljava/lang/LinkageError; {:try_start .. :try_end} :unavailable
+    :done
     return-void
     :unavailable
     move-exception v0
+    const/4 v1, 0x1
+    sput-boolean v1, Lspace/muchogdps/bootstrap/FrameProbe;->disabled:Z
+    const-string v1, "MuchoSDK.Game"
+    invoke-virtual {v0}, Ljava/lang/Throwable;->toString()Ljava/lang/String;
+    move-result-object v0
+    invoke-static {v1, v0}, Landroid/util/Log;->e(Ljava/lang/String;Ljava/lang/String;)I
     return-void
 .end method
 """.lstrip()
