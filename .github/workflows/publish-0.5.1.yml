@@ -1,0 +1,29 @@
+name: Publish standalone 0.5.1 APK
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-0.5.1.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Require successful build
+        run: gh run watch 46291594628 --exit-status --interval 5
+      - name: Retrieve verified build
+        run: |
+          gh run download 46291594628 --name MuchoSDK-Launcher-Android --dir dist
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          mv MuchoSDK-Launcher-debug.apk MuchoSDK-0.5.1-standalone.apk
+          sha256sum MuchoSDK-0.5.1-standalone.apk > SHA256SUMS.txt
+      - name: Publish standalone preview
+        run: |
+          gh release create v0.5.1-standalone dist/MuchoSDK-0.5.1-standalone.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "MuchoSDK 0.5.1 ARM64 ABI fix" --notes "Built from 45f032d80c4c3e3e5a414cf0b966d5e910ccdb6e. Corrects the nontrivial CCSize return convention and adds menu-stage logging. Independent host; real Android 17 first frame confirmed in 0.5.0, menu runtime fix not verified yet." --prerelease
