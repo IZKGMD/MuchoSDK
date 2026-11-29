@@ -1,0 +1,60 @@
+name: Ghidra headless setup
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ghidra.yml']
+permissions:
+  contents: read
+jobs:
+  ghidra:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install pinned official Ghidra
+        run: |
+          curl -fL --retry 3 -o ghidra.zip https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_11.4.2_build/ghidra_11.4.2_PUBLIC_20250826.zip
+          echo '795a02076af16257bd6f3f4736c4fc152ce9ff1f95df35cd47e2adc086e037a6  ghidra.zip' | sha256sum -c -
+          unzip -q ghidra.zip -d "$RUNNER_TEMP/ghidra"
+          echo "GHIDRA_HOME=$RUNNER_TEMP/ghidra/ghidra_11.4.2_PUBLIC" >> "$GITHUB_ENV"
+      - name: Headless decompiler smoke test
+        run: |
+          mkdir -p project scripts report
+          printf 'int twice(int x) { return x * 2; }\nint main(void) { return twice(4); }\n' > fixture.c
+          gcc -g -O0 fixture.c -o fixture
+          cat > scripts/Smoke.java <<'EOF'
+          import ghidra.app.script.GhidraScript;
+          import ghidra.app.decompiler.DecompInterface;
+          import ghidra.program.model.listing.Function;
+          import java.io.*;
+          public class Smoke extends GhidraScript {
+              public void run() throws Exception {
+                  DecompInterface d = new DecompInterface();
+                  try {
+                      if (!d.openProgram(currentProgram)) throw new IOException("Decompiler open failed");
+                      for (Function f : currentProgram.getFunctionManager().getFunctions(true)) {
+                          if (!f.getName().equals("twice")) continue;
+                          var r = d.decompileFunction(f, 30, monitor);
+                          if (!r.decompileCompleted()) throw new IOException(r.getErrorMessage());
+                          try (PrintWriter p = new PrintWriter(getScriptArgs()[0])) {
+                              p.println(r.getDecompiledFunction().getC());
+                          }
+                          return;
+                      }
+                      throw new IOException("Fixture function not found");
+                  } finally { d.dispose(); }
+              }
+          }
+          EOF
+          "$GHIDRA_HOME/support/analyzeHeadless" "$PWD/project" Smoke -import "$PWD/fixture" -scriptPath "$PWD/scripts" -postScript Smoke.java "$PWD/report/decompiled.txt" -deleteProject
+          test -s report/decompiled.txt
+          grep -q twice report/decompiled.txt
+          cat report/decompiled.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ghidra-smoke-report
+          path: report/
+          if-no-files-found: error
