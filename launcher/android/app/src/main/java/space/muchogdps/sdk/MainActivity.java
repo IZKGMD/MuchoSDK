@@ -58,7 +58,7 @@ public final class MainActivity extends Activity {
             view.setPadding(dp(20),dp(20)+insets.getSystemWindowInsetTop(),dp(20),dp(12)+insets.getSystemWindowInsetBottom());return insets;
         });
         layout.addView(text("MuchoSDK",32,fg,true));
-        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.5.2 MOD MANAGER",12,accent,true));
+        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.5.3 MOD MANAGER",12,accent,true));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(0,dp(16),0,dp(8));scroll.addView(content);
         layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));

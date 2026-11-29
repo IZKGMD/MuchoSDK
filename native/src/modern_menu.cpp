@@ -53,8 +53,11 @@ struct API {
     bool (*enabled)(void*);
     void (*setEnabled)(void*,bool);
     void* ccMenuVtable;
+    void (*labelColor)(void*,const unsigned char*);
+    const Size& (*contentSize)(void*);
+    void* (*spriteItem)(void*,void*,void*,MemberCallback);
 } api{};
-bool bound=false,failed=false,managerReady=false;
+bool bound=false,failed=false,managerReady=false,styleReady=false;
 template<class T> bool sym(void* engine,T& out,const char* name){
     out=reinterpret_cast<T>(dlsym(engine,name));
     if(!out){log(name);return false;}return true;
@@ -90,7 +93,15 @@ bool bindManager(void* h){
         &&sym(h,api.setEnabled,"_ZN7cocos2d6CCMenu10setEnabledEb")
         &&sym(h,api.ccMenuVtable,"_ZTVN7cocos2d6CCMenuE");
 }
+bool bindStyle(void* h){
+    return sym(h,api.labelColor,"_ZN7cocos2d13CCLabelBMFont8setColorERKNS_10_ccColor3BE")
+        &&sym(h,api.contentSize,"_ZNK7cocos2d6CCNode14getContentSizeEv")
+        &&sym(h,api.spriteItem,"_ZN7cocos2d16CCMenuItemSprite6createEPNS_6CCNodeES2_PNS_8CCObjectEMS3_FvS4_E");
+}
 enum class Request {None,Open,Close,Refresh};
+enum class Filter {All,Enabled,Issues};
+Filter filter=Filter::All;
+bool restartNeeded=false;
 Request request=Request::None;
 void* managerOwner=nullptr;
 size_t page=0;
@@ -117,6 +128,7 @@ template<size_t I> void toggleClick(void*,void*){
     size_t n=page*pageSize+I;
     if(n<visibleMods.size()){
         bool ok=mucho::toggle(visibleMods[n].name);
+        if(ok)restartNeeded=true;
         log(ok?"MOD_TOGGLE_SAVED":"MOD_TOGGLE_FAILED");
         request=Request::Refresh;
     }
@@ -133,7 +145,7 @@ bool addButton(void* menu,void* layer,const std::string& text,float scale,float 
     auto* button=api.item(label,layer,{click,0});if(!button)return false;
     api.position(button,x,y);api.menuAdd(menu,button);return true;
 }
-bool openManager(void* layer,Size win){
+bool openClassicManager(void* layer,Size win){
     visibleMods=mucho::mods();
     if(page*pageSize>=visibleMods.size())page=0;
     const unsigned char bg[]={12,19,35,248};
@@ -165,11 +177,148 @@ bool openManager(void* layer,Size win){
     }}
     api.add(layer,panel,200,panelTag);managerOwner=layer;log("MOD_MANAGER_OPENED");return true;
 }
+
+struct RGB { unsigned char r,g,b; };
+constexpr RGB backdrop{22,17,34}, frame{45,35,65}, border{80,62,112},
+    listBG{30,23,45}, cardA{51,40,72}, cardB{46,36,65}, accent{155,122,225},
+    selected{113,83,174}, white{248,244,255}, muted{192,180,212},
+    green{135,232,162}, amber{250,210,128}, red{250,143,150}, inactive{72,62,92};
+void* rect(void* parent,RGB c,float x,float y,float w,float h,int z=0){
+    if(w<=0||h<=0)return nullptr;
+    const unsigned char rgba[]={c.r,c.g,c.b,255};
+    auto* node=api.colorLayer(rgba,w,h);
+    if(!node)return nullptr;
+    api.position(node,x,y);
+    if(parent)api.add(parent,node,z,0);
+    return node;
+}
+bool labelAt(void* parent,const std::string& text,RGB c,float scale,float x,float y,float maxWidth,bool left=false,bool heading=false){
+    auto* l=api.label(text.c_str(),heading?"bigFont.fnt":"chatFont.fnt");
+    if(!l)return false;
+    const Size& size=api.contentSize(l);
+    if(!std::isfinite(size.w)||size.w<0||size.w>100000)return false;
+    if(size.w*scale>maxWidth&&size.w>0)scale=maxWidth/size.w;
+    const unsigned char rgb[]={c.r,c.g,c.b};
+    api.labelColor(l,rgb);api.scale(l,scale);
+    api.position(l,x+(left?size.w*scale*0.5f:0),y);
+    api.add(parent,l,2,0);
+    return true;
+}
+RGB lighter(RGB c){
+    auto up=[](unsigned char n){return static_cast<unsigned char>(std::min(255,int(n)+22));};
+    return {up(c.r),up(c.g),up(c.b)};
+}
+void* buttonFace(RGB bg,RGB fg,const std::string& text,float w,float h,float scale){
+    auto* node=rect(nullptr,bg,0,0,w,h);
+    if(!node)return nullptr;
+    if(!rect(node,lighter(bg),0,h-1,w,1,1))return nullptr;
+    if(!labelAt(node,text,fg,scale,w/2,h/2,w-6,false,true))return nullptr;
+    return node;
+}
+bool styledButton(void* menu,void* layer,const std::string& text,RGB bg,RGB fg,float x,float y,float w,float h,float scale,Click click){
+    auto* normal=buttonFace(bg,fg,text,w,h,scale);
+    auto* pressed=buttonFace(lighter(bg),fg,text,w,h,scale);
+    if(!normal||!pressed)return false;
+    auto* item=api.spriteItem(normal,pressed,layer,{click,0});
+    if(!item)return false;
+    api.position(item,x,y);api.menuAdd(menu,item);return true;
+}
+void allClick(void*,void*){filter=Filter::All;page=0;request=Request::Refresh;}
+void enabledClick(void*,void*){filter=Filter::Enabled;page=0;request=Request::Refresh;}
+void issuesClick(void*,void*){filter=Filter::Issues;page=0;request=Request::Refresh;}
+void reloadClick(void*,void*){request=Request::Refresh;}
+void importHelp(void*,void*){
+    auto* popup=api.alert(nullptr,"Install Mods",std::string("Open MuchoSDK launcher > Mods.\nImport a trusted ARM64 .so or install the bundled demo.\nEnable it here and restart the hosted game."),"OK",nullptr);
+    if(popup)api.show(popup);
+}
+bool openStyledManager(void* layer,Size win){
+    if(!std::isfinite(win.w)||!std::isfinite(win.h)||win.w<160||win.h<100||win.w>10000||win.h>10000)return false;
+    auto all=mucho::mods();
+    size_t enabledCount=0,errorCount=0,activeCount=0;
+    visibleMods.clear();
+    for(const auto& m:all){
+        enabledCount+=m.enabled;errorCount+=m.status=="ERROR";activeCount+=m.status=="ACTIVE";
+        if(filter==Filter::All||(filter==Filter::Enabled&&m.enabled)||(filter==Filter::Issues&&m.status=="ERROR"))visibleMods.push_back(m);
+    }
+    if(page*pageSize>=visibleMods.size())page=0;
+    auto* panel=rect(nullptr,backdrop,0,0,win.w,win.h);
+    auto* menu=api.menu();if(!panel||!menu)return false;
+    api.position(menu,0,0);
+    // Uniform design units, letterboxed for narrow/wide screens.
+    float u=std::min(win.w/480.f,win.h/270.f);
+    float ox=(win.w-480*u)/2,oy=(win.h-270*u)/2;
+    auto R=[&](RGB c,float x,float y,float w,float h,int z=0){return rect(panel,c,ox+x*u,oy+y*u,w*u,h*u,z)!=nullptr;};
+    auto L=[&](const std::string& t,RGB c,float scale,float x,float y,float max,bool left=false,bool head=false){
+        return labelAt(panel,t,c,scale*u,ox+x*u,oy+y*u,max*u,left,head);
+    };
+    auto B=[&](const std::string& t,RGB c,RGB fg,float x,float y,float w,float h,float scale,Click cb){
+        return styledButton(menu,layer,t,c,fg,ox+x*u,oy+y*u,w*u,h*u,scale*u,cb);
+    };
+    if(!R(frame,0,222,480,48)||!R(accent,0,221,480,1)
+       ||!R(selected,15,233,30,30)||!L("M",white,0.64f,30,248,24,false,true)
+       ||!L("MuchoSDK",white,0.63f,54,252,190,true,true)
+       ||!L("MOD MANAGER  /  ARM64",muted,0.44f,55,235,210,true)
+       ||!B("Help",inactive,white,392,247,52,23,0.32f,importHelp)
+       ||!B("X",cardA,white,452,247,27,23,0.45f,closeClick))return false;
+    if(!R(border,13,37,111,175)||!R(frame,14,38,109,173)
+       ||!L("LIBRARY",muted,0.37f,24,199,90,true)
+       ||!B("Installed",filter==Filter::All?selected:cardB,white,68,176,92,24,0.36f,allClick)
+       ||!B("Enabled",filter==Filter::Enabled?selected:cardB,white,68,147,92,24,0.36f,enabledClick)
+       ||!B("Issues",filter==Filter::Issues?selected:cardB,errorCount?red:white,68,118,92,24,0.36f,issuesClick)
+       ||!L(std::to_string(all.size())+" installed",white,0.44f,24,91,92,true)
+       ||!L(std::to_string(enabledCount)+" enabled",green,0.41f,24,78,92,true)
+       ||!L(std::to_string(activeCount)+" active",muted,0.41f,24,65,92,true)
+       ||!B("Refresh",inactive,white,68,49,92,18,0.28f,reloadClick))return false;
+    if(!R(border,131,37,336,175)||!R(listBG,132,38,334,173)
+       ||!L(filter==Filter::All?"Installed mods":filter==Filter::Enabled?"Enabled mods":"Mod issues",white,0.5f,142,199,222,true,true)
+       ||!L(std::to_string(visibleMods.size())+" results",muted,0.4f,414,198,80))return false;
+    if(visibleMods.empty()){
+        if(!L(filter==Filter::All?"No mods installed":filter==Filter::Enabled?"No enabled mods":"No issues found",white,0.58f,299,132,290,false,true)
+          ||!L(filter==Filter::All?"Import a module in the launcher.":"Choose Installed to view your library.",muted,0.50f,299,112,290)
+          ||!B(filter==Filter::All?"How to install":"Show all",selected,white,299,86,120,23,0.35f,filter==Filter::All?importHelp:allClick))return false;
+    }
+    for(size_t i=0;i<pageSize&&page*pageSize+i<visibleMods.size();++i){
+        const auto& m=visibleMods[page*pageSize+i];
+        float y=155.f-i*28.f;
+        RGB state=m.status=="ERROR"?red:(m.status=="ACTIVE"?green:(m.enabled?amber:muted));
+        std::string name=m.name.substr(0,m.name.size()-3);
+        if(name.size()>35)name=name.substr(0,32)+"...";
+        std::string status=m.status=="ERROR"?"Load failed":(m.status=="ACTIVE"?(m.enabled?"Running":"Running - restart to disable"):(m.enabled?"Enabled - restart to load":"Disabled"));
+        if(!R(i%2?cardB:cardA,139,y,320,25)
+           ||!R(state,139,y,2,25,1)||!R(frame,146,y+3,20,19,1)
+           ||!L("M",accent,0.33f,156,y+12.5f,15,false,true)
+           ||!L(name,white,0.43f,174,y+16.5f,213,true,true)
+           ||!L(status,state,0.38f,174,y+6.5f,210,true)
+           ||!B(m.enabled?"ON":"OFF",m.enabled?RGB{45,110,75}:inactive,white,427,y+12.5f,51,19,0.33f,slots[i]))return false;
+    }
+    size_t pages=std::max<size_t>(1,(visibleMods.size()+pageSize-1)/pageSize);
+    if(!R(frame,0,0,480,31)||!R(border,0,31,480,1)
+       ||!L(restartNeeded?"Restart required":"Local modules only",restartNeeded?amber:muted,0.43f,15,15,215,true)
+       ||!B("<",cardA,white,331,15,26,20,0.40f,prevClick)
+       ||!L(std::to_string(page+1)+" / "+std::to_string(pages),white,0.43f,365,15,41)
+       ||!B(">",cardA,white,398,15,26,20,0.40f,nextClick)
+       ||!B("Close",selected,white,445,15,54,20,0.32f,closeClick))return false;
+    api.add(panel,menu,3,0);
+    void* children=api.children(layer);
+    if(children){unsigned n=api.count(children);for(unsigned i=0;i<n&&i<256;++i){
+        auto* child=api.at(children,i);
+        if(exactType(child,api.ccMenuVtable)&&api.enabled(child)){disabledMenus.push_back(child);api.setEnabled(child,false);}
+    }}
+    api.add(layer,panel,200,panelTag);managerOwner=layer;log("MOD_MANAGER_STYLED_OPENED");return true;
+}
+bool openManager(void* layer,Size win){
+    if(styleReady){
+        if(openStyledManager(layer,win))return true;
+        log("MOD_MANAGER_STYLE_FALLBACK");
+    }
+    return openClassicManager(layer,win);
+}
 void opened(void*,void*){
-    if(managerReady){request=Request::Open;page=0;return;}
+
+    if(managerReady){request=Request::Open;page=0;filter=Filter::All;return;}
 
     log("NATIVE_MENU_CLICKED");
-    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Independent ARM64 host\nNative Cocos2d interface\nGD 2.209 | Preview 0.5.2\nManager symbols unavailable"),"Close",nullptr);
+    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Independent ARM64 host\nNative Cocos2d interface\nGD 2.209 | Preview 0.5.3\nManager symbols unavailable"),"Close",nullptr);
     if(popup){api.show(popup);log("NATIVE_MENU_OPENED");}
 }
 void tick(){
@@ -180,7 +329,7 @@ void tick(){
         if(!bind(h)){failed=true;log("MENU_SYMBOLS_FAILED");return;}
         bound=true;log("ENGINE_SYMBOLS_READY");
         managerReady=bindManager(h);
-        if(managerReady){mucho::configure(modsDirectory,fingerprint,h);log("MOD_MANAGER_SYMBOLS_READY");}
+        if(managerReady){mucho::configure(modsDirectory,fingerprint,h);log("MOD_MANAGER_SYMBOLS_READY");styleReady=bindStyle(h);log(styleReady?"MOD_MANAGER_STYLE_READY":"MOD_MANAGER_STYLE_UNAVAILABLE");}
     }
     void* director=api.director();if(!director)return;
     void* scene=nullptr;memcpy(&scene,static_cast<char*>(director)+runningSceneOffset,sizeof(scene));
