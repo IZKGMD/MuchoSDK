@@ -17,6 +17,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Test game detection
+        run: |
+          mkdir -p /tmp/mucho-detector
+          javac -d /tmp/mucho-detector launcher/android/app/src/main/java/space/muchogdps/sdk/GameDetection.java launcher/android/tests/GameDetectionTest.java
+          java -cp /tmp/mucho-detector space.muchogdps.sdk.GameDetectionTest
       - name: Prepare Android SDK 35
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
