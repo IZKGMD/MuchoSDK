@@ -7,6 +7,8 @@
     <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
   </queries>
   <application android:label="MuchoSDK" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false">
+    <!-- GD Lite 1.81 checks this entry on the host package during Activity.onStart. -->
+    <meta-data android:name="com.google.android.gms.version" android:value="4452000" />
     <activity android:name=".LegacyHostEntry" android:exported="false" android:process=":legacyhost" android:screenOrientation="landscape"/>
     <activity android:name=".HostedGameActivity" android:exported="false" android:process=":legacyhost" android:screenOrientation="landscape" android:configChanges="orientation|screenSize|keyboardHidden" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"/>
     <activity android:name=".ModernPreflightActivity" android:exported="false" android:process=":modernprobe"/>
