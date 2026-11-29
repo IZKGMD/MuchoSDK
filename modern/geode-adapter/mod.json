@@ -1,0 +1,11 @@
+{
+  "geode": "6.1.0",
+  "gd": {
+    "android": "2.2091"
+  },
+  "id": "izkgmd.muchosdk-menu",
+  "name": "MuchoSDK Menu Preview",
+  "version": "v0.1.0",
+  "developer": "IZKGMD",
+  "description": "Experimental native Cocos2d menu for MuchoSDK. Uses Geode as a temporary test backend."
+}

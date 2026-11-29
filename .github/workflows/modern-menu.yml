@@ -1,0 +1,55 @@
+name: Modern native menu prototype
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'modern/geode-adapter/**'
+      - '.github/workflows/modern-menu.yml'
+permissions:
+  contents: read
+jobs:
+  android64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build native in-game module
+        id: mod
+        uses: geode-sdk/build-geode-mod@dce36b35e1c3d9d8af92347760b12eba3caf4004
+        with:
+          path: modern/geode-adapter
+          sdk: v6.1.0
+          target: Android64
+          bindings-ref: 350b544555721063fee9363a3675fc453dfcbb0e
+          use-lto: false
+      - name: Check artifact ABI and alignment
+        env:
+          MOD_OUT: ${{ steps.mod.outputs.build-output }}
+        run: |
+          python3 - <<'PY'
+          import pathlib, zipfile, struct, os
+          files = list(pathlib.Path(os.environ["MOD_OUT"]).rglob("*.geode"))
+          if len(files) != 1:
+              raise SystemExit(f"Expected one package, found {files}")
+          with zipfile.ZipFile(files[0]) as z:
+              libs = [n for n in z.namelist() if n.endswith(".so")]
+              assert libs, "No native library"
+              for n in libs:
+                  b = z.read(n)
+                  assert b[:6] == b'\x7fELF\x02\x01' and struct.unpack_from('<H',b,18)[0] == 183, n
+                  phoff = struct.unpack_from('<Q',b,32)[0]
+                  entsize,count = struct.unpack_from('<HH',b,54)
+                  loads = 0
+                  for i in range(count):
+                      t,flags,off,va,pa,fs,ms,align=struct.unpack_from('<IIQQQQQQ',b,phoff+i*entsize)
+                      if t==1:
+                          loads+=1
+                          assert align>=16384 and (va-off)%16384==0, (n,align)
+                  assert loads
+                  print(n, "AArch64; LOAD segments aligned to 16 KiB")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MuchoSDK-modern-menu-Android64
+          path: ${{ steps.mod.outputs.build-output }}
+          if-no-files-found: error
