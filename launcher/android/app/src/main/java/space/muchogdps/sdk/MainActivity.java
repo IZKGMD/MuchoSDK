@@ -58,7 +58,7 @@ public final class MainActivity extends Activity {
             view.setPadding(dp(20),dp(20)+insets.getSystemWindowInsetTop(),dp(20),dp(12)+insets.getSystemWindowInsetBottom());return insets;
         });
         layout.addView(text("MuchoSDK",32,fg,true));
-        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.5.0 STANDALONE HOST",12,accent,true));
+        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.5.1 STANDALONE HOST",12,accent,true));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(0,dp(16),0,dp(8));scroll.addView(content);
         layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -299,7 +299,7 @@ public final class MainActivity extends Activity {
         for(int i=0;i<ids.size();i++)labels[i]=choices.get(ids.get(i))+"\n"+ids.get(i);
         AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle(launch?"Select trusted GD 2.209":"Select game for read-only ARM64 test").setItems(labels,(d,i)->{
             String pkg=ids.get(i);
-            debug.log("MODERN_PREFLIGHT_REQUEST",pkg);
+            debug.log(launch?"MODERN_HOST_REQUEST":"MODERN_PREFLIGHT_REQUEST",pkg);
             if(launch)new AlertDialog.Builder(this).setTitle("Standalone game host — preview")
                 .setMessage("Run this trusted installed game inside MuchoSDK. Saves are separate from the original app. Runtime is experimental and may crash. The game APK is not changed.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Launch",(confirm,w)->startActivity(new Intent(this,ModernHostEntry.class).putExtra("gamePackage",pkg))).show();

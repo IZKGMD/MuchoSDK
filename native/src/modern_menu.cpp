@@ -17,7 +17,13 @@ void log(const char* text){
     __android_log_print(ANDROID_LOG_INFO,"MuchoSDK.Modern","%s",text);
     if(!report.empty())if(FILE* f=fopen(report.c_str(),"a")){fprintf(f,"%s\n",text);fclose(f);}
 }
-struct Size {float w,h;};
+// CCSize has a non-trivial copy constructor. A trivial 2-float aggregate
+// would return in s0/s1 instead of the indirect result buffer in x8.
+struct Size {
+    float w,h;
+    Size(const Size& other):w(other.w),h(other.h){}
+};
+static_assert(sizeof(Size)==8,"CCSize layout");
 struct MemberCallback {void(*fn)(void*,void*);uintptr_t adjustment;};
 static_assert(sizeof(MemberCallback)==16,"AArch64 member callback ABI");
 struct API {
@@ -68,7 +74,8 @@ bool exactType(void* object,void* table){
     memcpy(&vptr,object,sizeof(vptr));return vptr==static_cast<char*>(table)+2*sizeof(void*);
 }
 void opened(void*,void*){
-    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Independent ARM64 host\nNative Cocos2d interface\nGD 2.209 | Preview 0.5.0\nMod manager not yet implemented"),"Close",nullptr);
+    log("NATIVE_MENU_CLICKED");
+    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Independent ARM64 host\nNative Cocos2d interface\nGD 2.209 | Preview 0.5.1\nMod manager not yet implemented"),"Close",nullptr);
     if(popup){api.show(popup);log("NATIVE_MENU_OPENED");}
 }
 void tick(){
@@ -88,14 +95,24 @@ void tick(){
         void* layer=api.at(children,i);
         if(!exactType(layer,api.menuVtable))continue;
         if(api.byTag(layer,tag))return;
+        log("MENU_LAYER_FOUND");
+        log("MENU_GET_WIN_SIZE");
         Size win=api.size(director);
+        log("MENU_WIN_SIZE_OK");
         if(!std::isfinite(win.w)||!std::isfinite(win.h)||win.w<100||win.h<100||win.w>10000||win.h>10000)return;
+        log("MENU_CREATE_LABEL");
         void* label=api.label("MuchoSDK","bigFont.fnt");if(!label)return;
+        log("MENU_LABEL_READY");
         api.scale(label,0.45f);
+        log("MENU_CREATE_BUTTON");
         void* button=api.item(label,layer,{opened,0});if(!button)return;
+        log("MENU_BUTTON_READY");
         void* menu=api.menu();if(!menu)return;
+        log("MENU_CONTAINER_READY");
         api.position(menu,win.w-48.f,16.f);
+        log("MENU_ADD_BUTTON");
         api.menuAdd(menu,button);
+        log("MENU_ATTACH_TO_LAYER");
         api.add(layer,menu,100,tag);
         log("NATIVE_MENU_ATTACHED");return;
     }
