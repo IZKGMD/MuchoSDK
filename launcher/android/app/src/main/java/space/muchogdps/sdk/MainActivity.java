@@ -214,7 +214,7 @@ public final class MainActivity extends Activity {
                     new AlertDialog.Builder(this).setTitle("Experimental hosted launch")
                         .setMessage("Run the selected installed client inside MuchoSDK? Only use a trusted game APK. Unknown fingerprints are allowed after structural checks, but compatibility is not guaranteed. Original game files stay unchanged.")
                         .setNegativeButton("Cancel",null)
-                        .setPositiveButton("Launch",(dialog,which)->startActivity(new Intent(this,LegacyHostEntry.class)
+                        .setPositiveButton("Launch",(confirmDialog,which)->startActivity(new Intent(this,LegacyHostEntry.class)
                             .putExtra("gamePackage",pkg).putExtra("allowExperimental",true))).show();return;
                 }
                 Intent launch=getPackageManager().getLaunchIntentForPackage(ids.get(i));
