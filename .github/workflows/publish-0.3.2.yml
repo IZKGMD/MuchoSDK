@@ -1,0 +1,26 @@
+name: Publish 0.3.2 debug APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-0.3.2.yml'
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Retrieve verified Android build
+        run: |
+          gh run download 46276734462 --name MuchoSDK-Launcher-Android --dir dist
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          mv MuchoSDK-Launcher-debug.apk MuchoSDK-0.3.2.apk
+      - name: Publish direct APK download
+        run: |
+          gh release create v0.3.2-debug dist/MuchoSDK-0.3.2.apk --target a2af0da68823ce09f6149b51561e954b2e990308 --title "MuchoSDK 0.3.2 Debug" --notes "Experimental Android launcher with local legacy FrameProbe test APK preparation. No in-game menu yet; runtime unverified." --prerelease
