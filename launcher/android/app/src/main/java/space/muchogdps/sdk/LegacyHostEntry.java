@@ -20,7 +20,7 @@ import java.util.zip.*;
  */
 public final class LegacyHostEntry extends Activity {
     static final String TAG="MuchoSDK.Host";
-    static final String ENGINE_SHA="12e7ad7ee22d8c1b607c331219736b495fedd2ab2c0522229448b109b5425914";
+
     static final String GAME_CLASS="com.robtopx.geometryjump.GeometryJump";
     static DexClassLoader gameLoader;
     static String sourceApk;
@@ -56,7 +56,7 @@ public final class LegacyHostEntry extends Activity {
         PackageInfo p=getPackageManager().getPackageInfo(pkg,0);
         if(p.applicationInfo==null||!"1.81".equals(p.versionName)||p.versionCode!=20)throw new IOException("Expected GD 1.81 / versionCode 20");
         String apk=p.applicationInfo.sourceDir;
-        File directory=new File(getCodeCacheDir(),"legacy-host");
+        File directory=new File(getCodeCacheDir(),"legacy-host-"+UUID.randomUUID());
         File libs=new File(directory,"lib"), optimized=new File(directory,"opt");
         if((!libs.isDirectory()&&!libs.mkdirs())||(!optimized.isDirectory()&&!optimized.mkdirs()))throw new IOException("Cannot create private game cache");
         File runtimeDex=new File(directory,"game.dex");
@@ -65,7 +65,15 @@ public final class LegacyHostEntry extends Activity {
             if(engine==null)throw new IOException("No x86 Cocos2d engine");
             File engineFile=new File(libs,"libcocos2dcpp.so");
             copy(z.getInputStream(engine),engineFile,128L*1024*1024);
-            if(!ENGINE_SHA.equals(hash(engineFile)))throw new IOException("Unverified Cocos2d engine fingerprint; refusing to host");
+            String fingerprint=hash(engineFile);
+            Log.i(TAG,"ENGINE_SHA256: "+fingerprint);
+            Set<String> exports=ElfInspector.exported(engineFile,LegacyCompatibility.REQUIRED,true);
+            Set<String> missing=LegacyCompatibility.missing(exports);
+            if(!missing.isEmpty())throw new IOException("Missing legacy JNI exports: "+missing+"\nSHA-256: "+fingerprint);
+            boolean known=LegacyCompatibility.isKnown(fingerprint);
+            if(!known&&!getIntent().getBooleanExtra("allowExperimental",false))
+                throw new IOException("Unknown engine build; explicit experimental launch required. SHA-256: "+fingerprint);
+            Log.i(TAG,"ENGINE_PREFLIGHT: "+(known?"known inspected fingerprint":"unknown fingerprint; JNI preflight passed, ABI unverified")+" exports="+exports.size());
             if(z.getEntry("classes.dex")==null||z.getEntry("classes2.dex")!=null)throw new IOException("Expected a single-dex game");
             // The selected, user-authorized game's own x86 libraries are loaded in our private host only.
             Enumeration<? extends ZipEntry> it=z.entries();

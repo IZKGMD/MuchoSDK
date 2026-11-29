@@ -43,8 +43,13 @@ final class ElfInspector {
         }
     }
     static Set<String> exported(File file)throws IOException {
+        return exported(file,new HashSet<>(Arrays.asList(SYMBOLS)),false);
+    }
+    static Set<String> exported(File file,Set<String> wanted,boolean requireX86)throws IOException {
         Reader r=new Reader(file);
         try {
+            if(requireX86 && (r.wide || !r.little || r.read(16,2)!=3 || r.read(18,2)!=3))
+                throw new IOException("Expected a little-endian x86 ELF shared object");
             int word=r.wide?8:4;
             long sh=r.read(r.wide?40:32,word), es=r.read(r.wide?58:46,2), count=r.read(r.wide?60:48,2);
             Set<String> found=new HashSet<>();
@@ -64,8 +69,8 @@ final class ElfInspector {
                     long section=r.read(pos+(r.wide?6:14),2);
                     if(index>=bytes||section==0||((info>>4)!=1&&(info>>4)!=2)||((info&15)!=2&&(info&15)!=10)||((other&3)!=0&&(other&3)!=3))continue;
                     String name=r.name(r.offset(base,index),bytes-index);
-                    for(String symbol:SYMBOLS)if(symbol.equals(name))found.add(symbol);
-                    if(found.size()==SYMBOLS.length)return found;
+                    if(wanted.contains(name))found.add(name);
+                    if(found.size()==wanted.size())return found;
                 }
             }
             return found;

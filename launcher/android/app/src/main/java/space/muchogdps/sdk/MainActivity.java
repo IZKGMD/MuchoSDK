@@ -58,7 +58,7 @@ public final class MainActivity extends Activity {
             view.setPadding(dp(20),dp(20)+insets.getSystemWindowInsetTop(),dp(20),dp(12)+insets.getSystemWindowInsetBottom());return insets;
         });
         layout.addView(text("MuchoSDK",32,fg,true));
-        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.4.0 HOST TEST",12,accent,true));
+        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.4.1 HOST TEST",12,accent,true));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(0,dp(16),0,dp(8));scroll.addView(content);
         layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -86,7 +86,7 @@ public final class MainActivity extends Activity {
                     startActivityForResult(i,PROBE_INPUT);
                 }).show();
         }));
-        content.addView(text("Legacy hosted launch is experimental and restricted to a verified build. Normal launch remains separate.",13,accent,false));
+        content.addView(text("Legacy hosted launch checks x86 ELF and JNI exports. Modified 1.81 clients are experimental. Normal launch remains separate.",13,accent,false));
         report=text(inspecting?"Inspecting…":lastReport,14,fg,false);report.setTextIsSelectable(true);report.setPadding(dp(12),dp(12),dp(12),dp(12));report.setBackground(rounded(panel));content.addView(report);
     }
     private void diagnostics(){
@@ -211,7 +211,11 @@ public final class MainActivity extends Activity {
                 if(hosted){
                     String pkg=ids.get(i);
                     debug.log("HOST_REQUEST",debug.describe(pkg));
-                    startActivity(new Intent(this,LegacyHostEntry.class).putExtra("gamePackage",pkg));return;
+                    new AlertDialog.Builder(this).setTitle("Experimental hosted launch")
+                        .setMessage("Run the selected installed client inside MuchoSDK? Only use a trusted game APK. Unknown fingerprints are allowed after structural checks, but compatibility is not guaranteed. Original game files stay unchanged.")
+                        .setNegativeButton("Cancel",null)
+                        .setPositiveButton("Launch",(dialog,which)->startActivity(new Intent(this,LegacyHostEntry.class)
+                            .putExtra("gamePackage",pkg).putExtra("allowExperimental",true))).show();return;
                 }
                 Intent launch=getPackageManager().getLaunchIntentForPackage(ids.get(i));
                 if(launch==null){Toast.makeText(this,"Application is no longer launchable",Toast.LENGTH_LONG).show();return;}
