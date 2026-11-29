@@ -25,7 +25,7 @@ public final class MainActivity extends Activity {
     private TextView report;
     private Button pick;
     private String inspectedPackage;
-    private static final int PICK = 1, MOD = 2, PROBE_INPUT=3, PROBE_OUTPUT=4;
+    private static final int PICK = 1, MOD = 2, PROBE_INPUT=3, PROBE_OUTPUT=4, MOD_NATIVE=5;
     private Uri probeInput;
     private boolean preparingProbe=false;
     private LinearLayout layout, content;
@@ -58,7 +58,7 @@ public final class MainActivity extends Activity {
             view.setPadding(dp(20),dp(20)+insets.getSystemWindowInsetTop(),dp(20),dp(12)+insets.getSystemWindowInsetBottom());return insets;
         });
         layout.addView(text("MuchoSDK",32,fg,true));
-        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.5.1 STANDALONE HOST",12,accent,true));
+        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.5.2 MOD MANAGER",12,accent,true));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(0,dp(16),0,dp(8));scroll.addView(content);
         layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -107,7 +107,22 @@ public final class MainActivity extends Activity {
     private void mods(){
         selectedTab="Mods";
         content.removeAllViews();content.addView(text("Local mod library",24,fg,true));
-        content.addView(text("Import .muchomod ZIP metadata. Enabled flags are preferences only; code is not executed.",14,accent,false));
+        content.addView(text("Native ARM64 mods run inside GD 2.209. Install trusted code only. Changes apply after closing and relaunching the host.",14,accent,false));
+        content.addView(action("Import ARM64 mod (.so)",v->new AlertDialog.Builder(this).setTitle("Trusted native code only")
+            .setMessage("A native mod runs with MuchoSDK app permissions and can access its hosted game data. Imported modules are disabled until explicitly enabled.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Choose file",(d,w)->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),MOD_NATIVE)).show()));
+        content.addView(action("Install bundled demo mod",v->{try{ModernMods.demo(this);mods();}catch(IOException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}}));
+        try{
+            File[] nativeMods=ModernMods.list(this);
+            if(nativeMods.length==0)content.addView(text("No native mods installed.",14,fg,false));
+            for(File f:nativeMods){
+                Switch toggle=new Switch(this);toggle.setText(f.getName());toggle.setTextColor(fg);toggle.setChecked(ModernMods.enabled(f));
+                toggle.setOnCheckedChangeListener((b,checked)->{try{ModernMods.setEnabled(f,checked);}catch(IOException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();mods();}});
+                content.addView(toggle);
+                content.addView(action("Remove "+f.getName(),v->new AlertDialog.Builder(this).setTitle("Remove mod?").setMessage("Applies on next hosted launch.").setNegativeButton("Cancel",null).setPositiveButton("Remove",(d,w)->{try{ModernMods.remove(f);mods();}catch(IOException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}}).show()));
+            }
+        }catch(IOException e){content.addView(text(e.getMessage(),14,fg,false));}
+        content.addView(text("Legacy metadata registry (not executable)",16,accent,true));
         content.addView(action("Import mod manifest",v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,MOD);}));
         JSONArray items=registry();
         if(items.length()==0)content.addView(text("No mods registered.",16,fg,false));
@@ -157,6 +172,11 @@ public final class MainActivity extends Activity {
             startActivityForResult(out,PROBE_OUTPUT);return;
         }
         if(req==PROBE_OUTPUT){if(probeInput==null){Toast.makeText(this,"Select the source again",Toast.LENGTH_LONG).show();return;}prepareProbe(probeInput,data.getData());return;}
+        if(req==MOD_NATIVE){
+            Uri uri=data.getData();
+            new Thread(()->{String msg;try{msg="Installed (disabled): "+ModernMods.importUri(this,uri).getName();}catch(Exception e){msg="Import failed: "+e.getMessage();}
+                final String resultText=msg;runOnUiThread(()->{if(!isDestroyed()){Toast.makeText(this,resultText,Toast.LENGTH_LONG).show();if("Mods".equals(selectedTab))mods();}});}).start();return;
+        }
         if(req==MOD){importMod(data.getData());return;}
         if(req!=PICK)return;
         Uri uri=data.getData(); inspectedPackage=null; inspecting=true;debug.log("APK_INSPECT_START","Read-only APK analysis");if(pick!=null)pick.setEnabled(false);if(report!=null)report.setText("Inspecting…");
@@ -184,7 +204,7 @@ public final class MainActivity extends Activity {
                 String engine=ElfInspector.inspect(tmp,getCacheDir());
                 message="Name: "+appLabel+"\nDetection: "+GameDetection.classify(p.packageName,appLabel,cocos,!profile.equals("Unknown build"))+"\nPackage: "+p.packageName+"\nVersion: "+p.versionName+"\nArchitectures: "+abis+"\nProfile: "+profile+"\nSHA-256: "+h+"\n\nCocos2d exports (static only):"+engine+"\n\nGame hooks unavailable in this preview.";
             }catch(Exception ex){message="Inspection failed: "+ex.getMessage();} finally{if(tmp!=null)tmp.delete();}
-            final String done=message, detected=candidate;runOnUiThread(()->{if(!isDestroyed()){inspecting=false;inspectedPackage=detected;lastReport=done;getPreferences(MODE_PRIVATE).edit().putString("last_apk_report",done).apply();debug.log(detected==null?"APK_INSPECT_FAILED":"APK_INSPECT_DONE",done);if("Games".equals(selectedTab))games();else if("Debug".equals(selectedTab))debugPage();}});
+            final String done=message, detected=candidate;runOnUiThread(()->{if(!isDestroyed()){inspecting=false;inspectedPackage=detected;lastReport=done;getPreferences(MODE_PRIVATE).edit().putString("last_apk_report",done).apply();debug.log(detected==null?"APK_INSPECT_FAILED":"APK_INSPECT_DONE",done);if("Games".equals(selectedTab))games();else if("Debug".equals(selectedTab))debugPage();else if("Mods".equals(selectedTab))mods();}});
         }).start();
     }
 
@@ -248,7 +268,7 @@ public final class MainActivity extends Activity {
     private void debugPage(){
         selectedTab="Debug";content.removeAllViews();
         content.addView(text("Launch debugger",24,fg,true));
-        content.addView(text("Legacy host: experimental (see logcat MuchoSDK.Host / MuchoSDK.Game).\nNo general mod execution yet.",15,accent,true));
+        content.addView(text("Legacy host: experimental (see logcat MuchoSDK.Host / MuchoSDK.Game).\nModern ARM64: local native mod loader (experimental).",15,accent,true));
         content.addView(action("Refresh report",v->debugPage()));
         content.addView(action("Share debug report",v->{
             Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain");

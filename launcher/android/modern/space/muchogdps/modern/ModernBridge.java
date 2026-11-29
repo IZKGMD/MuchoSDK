@@ -10,7 +10,7 @@ public final class ModernBridge {
     private static ResourcesLoader loader;
     private static ResourcesProvider provider;
     private static boolean nativeReady,disabled,first;
-    private static native void nativeTick(String fingerprint,String report);
+    private static native void nativeTick(String fingerprint,String report,String mods);
     private static void log(String text){
         Log.i("MuchoSDK.Modern",text);
         String path=System.getProperty("mucho.modern.report");
@@ -39,7 +39,7 @@ public final class ModernBridge {
         try{
             if(!first){log("FIRST_GAME_FRAME");first=true;}
             if(!nativeReady){System.loadLibrary("mucho_modern");nativeReady=true;}
-            nativeTick(System.getProperty("mucho.modern.engine"),System.getProperty("mucho.modern.report"));
+            nativeTick(System.getProperty("mucho.modern.engine"),System.getProperty("mucho.modern.report"),System.getProperty("mucho.modern.mods"));
         }catch(LinkageError | RuntimeException e){disabled=true;log("MENU_BRIDGE_FAILED: "+e);}
     }
 }

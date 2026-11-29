@@ -44,6 +44,8 @@ jobs:
           done
           mkdir -p launcher/android/app/src/main/assets/modern-libs/arm64-v8a
           cp build/arm64-v8a/libmucho_modern.so launcher/android/app/src/main/assets/modern-libs/arm64-v8a/
+          cp build/arm64-v8a/libmucho_demo.so launcher/android/app/src/main/assets/modern-libs/arm64-v8a/mucho-demo.so
+          readelf -lW build/arm64-v8a/libmucho_demo.so | gawk '/LOAD/ { if (strtonum($NF)<16384) exit 1; n++ } END { if (!n) exit 1 }'
           readelf -lW build/arm64-v8a/libmucho_modern.so | gawk '/LOAD/ { if (strtonum($NF)<16384) exit 1; n++ } END { if (!n) exit 1 }'
       - name: Compile frame callback dex
         run: |
@@ -73,6 +75,7 @@ jobs:
           unzip -l "$APK" | grep "assets/probe-libs/x86/libmucho_cocos.so"
           unzip -l "$APK" | grep "assets/modern-bridge.dex"
           unzip -l "$APK" | grep "assets/modern-libs/arm64-v8a/libmucho_modern.so"
+          unzip -l "$APK" | grep "assets/modern-libs/arm64-v8a/mucho-demo.so"
           cp "$APK" MuchoSDK-Launcher-debug.apk
           sha256sum MuchoSDK-Launcher-debug.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
