@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 
 def inspect(apk):
-    symbols = dict(re.findall(r'\{"([^"]+)", "([^"]+)"\}',
+    symbols = dict(re.findall(r'\{"([^"]+)", "(_ZN[^"]+)"\}',
         (pathlib.Path(__file__).resolve().parents[1] / "native/src/cocos.cpp").read_text()))
     report = []
     with zipfile.ZipFile(apk) as archive:
