@@ -20,10 +20,12 @@ jobs:
         with:
           php-version: '8.3'
           coverage: none
-          extensions: pdo_sqlite, mbstring, fileinfo
+          extensions: pdo_sqlite, mbstring, fileinfo, curl, dom
       - name: Lint and test resolver
         run: |
           find server/mucho-newgrounds -name '*.php' -print0 | xargs -0 -n1 php -l
           php server/mucho-newgrounds/tests/application/newgrounds-api-contract.php
 
           php server/mucho-newgrounds/tests/application/newgrounds-provider-integration.php
+
+          php server/mucho-newgrounds/direct/tests/run.php
