@@ -1,7 +1,7 @@
 /* GD 1.81 ARMv7 native UI, bound only for the audited build20 engine.
  * Runs on guest GL thread. No ARM64 pointers, engine writes or inline hooks. */
 #include <stdint.h>
-extern void *dlsym(void *, const char *);
+#include <dlfcn.h>
 typedef struct {float w,h;} Size;
 typedef struct {void (*fn)(void*,void*); uint32_t adjustment;} Selector;
 _Static_assert(sizeof(void*)==4 && sizeof(Selector)==8,"ARM EABI member pointer");
@@ -27,28 +27,34 @@ static struct {
     void* layerTable;
     void* menuTable;
 } a;
-#define B(field,name) do { a.field=(__typeof__(a.field))dlsym(0,name); if(!a.field)return 0; } while(0)
+/* The archive is mapped by bionic with a private linker handle. Looking up
+ * RTLD_DEFAULT from the new module need not include the original engine.
+ * NOLOAD explicitly forbids mapping a second copy of the engine. */
+static void* engine;
+#define B(field,name,id) do { a.field=(__typeof__(a.field))dlsym(engine,name); if(!a.field)return -(100+id); } while(0)
 static int bind(void) {
-    B(director,"_ZN7cocos2d10CCDirector14sharedDirectorEv");
-    B(size,"_ZN7cocos2d10CCDirector10getWinSizeEv");
-    B(children,"_ZN7cocos2d6CCNode11getChildrenEv");
-    B(count,"_ZNK7cocos2d7CCArray5countEv");
-    B(at,"_ZN7cocos2d7CCArray13objectAtIndexEj");
-    B(byTag,"_ZN7cocos2d6CCNode13getChildByTagEi");
-    B(label,"_ZN7cocos2d13CCLabelBMFont6createEPKcS2_");
-    B(item,"_ZN7cocos2d15CCMenuItemLabel6createEPNS_6CCNodeEPNS_8CCObjectEMS3_FvS4_E");
-    B(menu,"_ZN7cocos2d6CCMenu6createEv");
-    B(menuAdd,"_ZN7cocos2d6CCMenu8addChildEPNS_6CCNodeE");
-    B(scale,"_ZN7cocos2d6CCNode8setScaleEf");
-    B(position,"_ZN7cocos2d6CCNode11setPositionEff");
-    B(add,"_ZN7cocos2d6CCNode8addChildEPS0_ii");
-    B(color,"_ZN7cocos2d12CCLayerColor6createERKNS_10_ccColor4BEff");
-    B(remove,"_ZN7cocos2d6CCNode16removeChildByTagEib");
-    B(enabled,"_ZN7cocos2d6CCMenu9isEnabledEv");
-    B(enable,"_ZN7cocos2d6CCMenu10setEnabledEb");
-    B(sceneTable,"_ZTVN7cocos2d7CCSceneE");
-    B(layerTable,"_ZTV9MenuLayer");
-    B(menuTable,"_ZTVN7cocos2d6CCMenuE");
+    engine=dlopen("libcocos2dcpp.so",RTLD_NOW|RTLD_NOLOAD);
+    if(!engine)return -100;
+    B(director,"_ZN7cocos2d10CCDirector14sharedDirectorEv",1);
+    B(size,"_ZN7cocos2d10CCDirector10getWinSizeEv",2);
+    B(children,"_ZN7cocos2d6CCNode11getChildrenEv",3);
+    B(count,"_ZNK7cocos2d7CCArray5countEv",4);
+    B(at,"_ZN7cocos2d7CCArray13objectAtIndexEj",5);
+    B(byTag,"_ZN7cocos2d6CCNode13getChildByTagEi",6);
+    B(label,"_ZN7cocos2d13CCLabelBMFont6createEPKcS2_",7);
+    B(item,"_ZN7cocos2d15CCMenuItemLabel6createEPNS_6CCNodeEPNS_8CCObjectEMS3_FvS4_E",8);
+    B(menu,"_ZN7cocos2d6CCMenu6createEv",9);
+    B(menuAdd,"_ZN7cocos2d6CCMenu8addChildEPNS_6CCNodeE",10);
+    B(scale,"_ZN7cocos2d6CCNode8setScaleEf",11);
+    B(position,"_ZN7cocos2d6CCNode11setPositionEff",12);
+    B(add,"_ZN7cocos2d6CCNode8addChildEPS0_ii",13);
+    B(color,"_ZN7cocos2d12CCLayerColor6createERKNS_10_ccColor4BEff",14);
+    B(remove,"_ZN7cocos2d6CCNode16removeChildByTagEib",15);
+    B(enabled,"_ZN7cocos2d6CCMenu9isEnabledEv",16);
+    B(enable,"_ZN7cocos2d6CCMenu10setEnabledEb",17);
+    B(sceneTable,"_ZTVN7cocos2d7CCSceneE",18);
+    B(layerTable,"_ZTV9MenuLayer",19);
+    B(menuTable,"_ZTVN7cocos2d6CCMenuE",20);
     return 1;
 }
 enum { BUTTON=0x4d554348, PANEL=0x4d554349 };
@@ -136,7 +142,7 @@ __attribute__((visibility("default"))) int JNI_OnLoad(void* vm,void* reserved){
 __attribute__((visibility("default"))) int Java_space_muchogdps_legacy_GuestUi_tick(void* env,void* cls){
     (void)env;(void)cls;
     if(broken)return -1;
-    if(!bound){if(!bind()){broken=1;return -1;}bound=1;}
+    if(!bound){int result=bind();if(result!=1){broken=1;return result;}bound=1;}
     void* dir=a.director();if(!dir)return 0;
     void* layer=menuLayer(dir);
     if(layer!=owner){owner=layer;request=0;lockedCount=0;}

@@ -144,7 +144,7 @@ public final class LegacyFrameProbe {
             if(state==1){uiAttached=true;session.record("NATIVE_MENU_ATTACHED","Cocos2d button added to MenuLayer",true);}
             else if(state==2)session.record("NATIVE_PANEL_OPENED","MuchoSDK panel opened",true);
             else if(state==3)session.record("NATIVE_PANEL_CLOSED","MuchoSDK panel closed",true);
-            else if(state<0){uiReady=false;session.record("NATIVE_UI_FAILED","Native UI status "+state,true);}
+            else if(state<0){uiReady=false;session.record("NATIVE_UI_FAILED",LegacyUiStatus.describe(state),true);}
             else if(!uiAttached && uiFrames==900)session.record("UI_WAITING_FOR_MENU","No exact MenuLayer found; still checking",true);
         }catch(Exception|LinkageError e){
             uiReady=false;
