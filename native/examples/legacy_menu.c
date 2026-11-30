@@ -304,7 +304,7 @@ static void closePanel(void* layer){
     lockedCount=0;panelMenu=0;
 }
 static void* mainMenu(void* layer,Size win){
-    void* base=frameSprite("GJ_plainBtn_001.png");
+    void* base=frameSprite("d_circle_02_001.png");
     if(base){
         const Size* z=a.contentSize(base);
         if(validSize(z)){
@@ -312,6 +312,13 @@ static void* mainMenu(void* layer,Size win){
             if(logo){
                 const Size* g=a.contentSize(logo);
                 if(validSize(g)){
+                    const unsigned char greenTint[]={121,194,58};
+                    a.spriteColor(base,greenTint);
+                    void* rim=frameSprite("d_circle_01_001.png");
+                    if(rim){
+                        const Size* r=a.contentSize(rim);
+                        if(validSize(r)){a.scale(rim,z->w/r->w);a.position(rim,z->w/2,z->h/2);a.add(base,rim,1,0);}
+                    }
                     a.scale(logo,minf(z->w*0.64f/g->w,z->h*0.64f/g->h));
                     a.position(logo,z->w/2,z->h*0.53f);a.add(base,logo,2,0);
                     a.scale(base,minf(win.h*0.147f,win.w*0.095f)/z->w);
