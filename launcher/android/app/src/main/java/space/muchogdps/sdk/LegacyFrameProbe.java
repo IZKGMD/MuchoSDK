@@ -23,6 +23,8 @@ public final class LegacyFrameProbe {
     private static volatile Runnable uiAction;
     private static int uiFrames;
     private static java.lang.reflect.Method modTick;
+    private static LegacySongService songService;
+    private static String songEndpoint="";
     private static List<File> modFiles=Collections.emptyList();
     private static Consumer<String> modLoad;
     public static void bindGuestLoader(ClassLoader loader) { guestLoader=loader; }
@@ -32,6 +34,7 @@ public final class LegacyFrameProbe {
         pending = null;
         frames.set(0);
         modTick=null;modFiles=Collections.emptyList();modLoad=null;
+        if(songService!=null)songService.close();songService=null;songEndpoint=LegacySongApi.get(host);
         guestLoader=null;uiTick=null;uiAction=null;uiRequested=false;uiAttached=false;uiReady=false;uiFrames=0;
         final LegacyReport session = new LegacyReport(host);
         report = session;
@@ -150,6 +153,7 @@ public final class LegacyFrameProbe {
                     try{
                         java.lang.reflect.Method register=bridge.getMethod("registerMod",String.class);
                         modTick=bridge.getMethod("tickMods");
+                        songService=new LegacySongService(bridge,songEndpoint);
                         for(File module:modFiles){
                             session.record("MOD_LOAD_BEGIN",module.getName(),false);
                             try{modLoad.accept(module.getAbsolutePath());
@@ -162,6 +166,10 @@ public final class LegacyFrameProbe {
             }
             ++uiFrames;
             if(modTick!=null){try{int errors=((Integer)modTick.invoke(null)).intValue();if(errors!=0)session.record("MOD_TICK_FAILED","Disabled failed plugin mask "+errors,false);}catch(Exception|LinkageError e){modTick=null;session.record("MOD_TICK_FAILED",e.toString(),false);}}
+            if(songService!=null&&uiFrames%6==0){
+                try{songService.tick();}
+                catch(Exception|LinkageError e){songService.close();songService=null;session.record("SONG_SERVICE_FAILED",e.getClass().getSimpleName(),false);}
+            }
             int state=((Integer)uiTick.invoke(null)).intValue();
             if(state==1){uiAttached=true;session.record("NATIVE_MENU_ATTACHED","Cocos2d button added to MenuLayer",true);}
             else if(state==2)session.record("NATIVE_PANEL_OPENED","MuchoSDK panel opened",true);

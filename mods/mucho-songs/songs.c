@@ -2,6 +2,7 @@
  * stock IDs, game data writes, or access to Newgrounds in this preview. */
 #include "mucho/mod.h"
 #include "song_model.h"
+#include "mucho/song_service.h"
 typedef struct {float w,h;} Size;
 typedef struct {void(*fn)(void*,void*);uint32_t adjustment;} Selector;
 _Static_assert(sizeof(void*)==4&&sizeof(Selector)==8,"ARM EABI");
@@ -42,6 +43,7 @@ __attribute__((visibility("default"))) int mucho_mod_init_v1(const mucho_mod_hos
 }
 enum{TAB=0x4d534f4e,PANEL=0x4d534f50};
 static int request,levelId;static SongRef draft;
+static uint32_t token,queued;static int found;static SongRef lookup;
 static void *owner,*idLabel,*sourceLabel,*statusLabel;
 static void* locks[64];static unsigned nlocked;
 static struct {int id;SongRef song;} choices[64];
@@ -75,7 +77,8 @@ static void showId(void){
     for(unsigned i=0;i<n/2;i++){char c=out[i];out[i]=out[n-1-i];out[n-1-i]=c;}out[n]=0;
     if(idLabel)a.string(idLabel,draft.id?out:"Enter song ID");
     if(sourceLabel)a.string(sourceLabel,draft.source?"Custom ID":"Newgrounds ID");
-    if(statusLabel)a.string(statusLabel,"API not connected");
+    queued=0;found=0;++token;if(!token)++token;
+    if(statusLabel)a.string(statusLabel,"Find song by ID");
 }
 #define CB(name,body) static void name(void* self,void* sender){(void)self;(void)sender;body;}
 CB(openTab,request=1)
@@ -84,7 +87,8 @@ CB(ng,draft.source=0;draft.id=0;showId())
 CB(custom,draft.source=1;draft.id=0;showId())
 CB(del,draft.id/=10;showId())
 CB(clear,draft.id=0;showId())
-CB(apply,if(draft.id)request=3)
+CB(apply,if(draft.id&&found)request=3)
+CB(search,if(draft.id){++token;if(!token)++token;queued=token;lookup=draft;found=0;if(statusLabel)a.string(statusLabel,"Looking up song...");})
 #define DIGIT(n) CB(d##n,if(song_append(&draft,n))showId())
 DIGIT(0) DIGIT(1) DIGIT(2) DIGIT(3) DIGIT(4)
 DIGIT(5) DIGIT(6) DIGIT(7) DIGIT(8) DIGIT(9)
@@ -107,7 +111,7 @@ static void restore(void* n,unsigned depth,unsigned* budget){
 }
 static void closePanel(void* layer){
     if(a.byTag(layer,PANEL))a.remove(layer,PANEL,1);
-    unsigned budget=512;restore(layer,5,&budget);nlocked=0;idLabel=sourceLabel=statusLabel=0;
+    unsigned budget=512;restore(layer,5,&budget);nlocked=0;idLabel=sourceLabel=statusLabel=0;queued=0;found=0;++token;
 }
 static int openPanel(void* layer,Size win){
     float u=win.w/480<win.h/270?win.w/480:win.h/270;
@@ -131,7 +135,7 @@ static int openPanel(void* layer,Size win){
         if(!BTN(digit,112+(i%5)*64,134-(i/5)*27,49,22,digits[i]))return 0;
     }
     if(!BTN("Clear",105,80,76,19,clear)||!BTN("Delete",375,80,76,19,del)||
-       !BTN("Close",142,40,100,23,normalTab)||!BTN("Save ID",338,40,112,23,apply))return 0;
+       !BTN("Close",105,40,76,23,normalTab)||!BTN("Find",240,40,95,23,search)||!BTN("Save ID",375,40,95,23,apply))return 0;
     a.add(panel,menu,3,0);
     nlocked=0;unsigned budget=512;if(!collect(layer,5,&budget)){nlocked=0;return 0;}
     for(unsigned i=0;i<nlocked;i++)a.enable(locks[i],0);
@@ -162,10 +166,10 @@ __attribute__((visibility("default"))) int mucho_mod_tick_v1(void){
     void* d=a.director();if(!d)return 0;
     void* scene=*(void**)((char*)d+0xa0);unsigned budget=512;
     void* layer=exact(scene,a.scene)?find(scene,a.settings,5,&budget):0;
-    if(layer!=owner){owner=layer;request=0;nlocked=0;idLabel=sourceLabel=statusLabel=0;levelId=0;
+    if(layer!=owner){owner=layer;request=0;nlocked=0;idLabel=sourceLabel=statusLabel=0;levelId=0;queued=0;found=0;++token;
         if(layer){void* e=a.editor(layer);if(exact(e,a.editorTable)){void* level=a.getLevel(e);if(exact(level,a.levelTable))levelId=a.mid(level);}loadChoice(levelId);}
     }
-    if(!layer||levelId<=0)return 0;
+    if(!layer)return 0;
     Size win;a.size(&win,d);
     if(!(win.w>=200&&win.w<=4096&&win.h>=100&&win.h<=4096))return 0;
     if(!a.byTag(layer,TAB)){if(!attach(layer,win))return -1;}
@@ -173,4 +177,14 @@ __attribute__((visibility("default"))) int mucho_mod_tick_v1(void){
     else if(request==2){request=0;closePanel(layer);}
     else if(request==3){request=0;if(statusLabel)a.string(statusLabel,saveChoice()?"ID saved for this session":"Selection unavailable");}
     return 0;
+}
+
+__attribute__((visibility("default"))) int mucho_song_request_v1(uint32_t* out,int* source,int* id){
+    if(!queued||!out||!source||!id)return 0;
+    *out=queued;*source=(int)lookup.source;*id=(int)lookup.id;queued=0;return 1;
+}
+__attribute__((visibility("default"))) void mucho_song_response_v1(uint32_t response,int status,const char* msg){
+    if(response!=token||!statusLabel||!owner||!a.byTag(owner,PANEL)||song_key(lookup)!=song_key(draft))return;
+    found=status==0;
+    a.string(statusLabel,msg?msg:"Invalid API response");
 }

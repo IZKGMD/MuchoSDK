@@ -8,6 +8,7 @@ on:
       - 'native/examples/legacy_menu.c'
       - 'native/examples/legacy_mod_loader.c'
       - 'native/include/mucho/mod.h'
+      - 'native/include/mucho/song_service.h'
       - 'mods/mucho-songs/**'
       - 'launcher/android/app/src/**'
       - '.github/workflows/integrated-arm32.yml'
@@ -83,9 +84,11 @@ jobs:
           "$TOOL/armv7a-linux-androideabi21-clang" -std=c11 -Wall -Wextra -Werror -O2 -shared -fPIC -nostdlib -Wl,--no-undefined -Wl,--hash-style=sysv -Wl,-soname,libmucho_songs.so -I native/include -o /tmp/mucho-songs.so mods/mucho-songs/songs.c
           "$TOOL/llvm-readelf" --dyn-syms --wide /tmp/mucho-songs.so | grep mucho_mod_init_v1
           "$TOOL/llvm-readelf" --dyn-syms --wide /tmp/mucho-songs.so | grep mucho_mod_tick_v1
+          "$TOOL/llvm-readelf" --dyn-syms --wide /tmp/mucho-songs.so | grep mucho_song_request_v1
+          "$TOOL/llvm-readelf" --dyn-syms --wide /tmp/mucho-songs.so | grep mucho_song_response_v1
           python3 - <<'PY'
           import zipfile
-          with zipfile.ZipFile("MuchoSongs-0.1.0-GD181.mucho","w",zipfile.ZIP_DEFLATED) as z:
+          with zipfile.ZipFile("MuchoSongs-0.2.0-GD181.mucho","w",zipfile.ZIP_DEFLATED) as z:
               z.write("mods/mucho-songs/mod.json","mod.json")
               z.write("/tmp/mucho-songs.so","lib/armeabi-v7a/mod.so")
           PY
@@ -105,7 +108,7 @@ jobs:
           TOOL="$ANDROID_HOME/build-tools/36.0.0"
           "$TOOL/apksigner" verify --verbose --print-certs "$APK" > SIGNATURE.txt
           "$TOOL/zipalign" -c -P 16 4 "$APK"
-          "$TOOL/aapt" dump badging "$APK" | grep "package: name='space.muchogdps.sdk' versionCode='38'"
+          "$TOOL/aapt" dump badging "$APK" | grep "package: name='space.muchogdps.sdk' versionCode='39'"
           "$TOOL/aapt" dump xmltree "$APK" AndroidManifest.xml > MANIFEST.txt
           grep -F 'dev.armbat.MainActivity' MANIFEST.txt
           grep -F ':arm32' MANIFEST.txt
@@ -130,13 +133,13 @@ jobs:
               assert menu==open("/tmp/armbat/app/src/main/assets/legacy-probe/libmucho_legacy_menu.so","rb").read()
               assert z.testzip() is None
           PY
-          cp "$APK" MuchoSDK-0.10.0-legacy-mods.apk
-          sha256sum MuchoSDK-0.10.0-legacy-mods.apk > SHA256SUMS.txt
+          cp "$APK" MuchoSDK-0.10.1-song-api.apk
+          sha256sum MuchoSDK-0.10.1-song-api.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: MuchoSDK-Integrated-ARM32
           path: |
-            MuchoSDK-0.10.0-legacy-mods.apk
+            MuchoSDK-0.10.1-song-api.apk
             SHA256SUMS.txt
             SIGNATURE.txt
             MANIFEST.txt
@@ -145,5 +148,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: MuchoSongs-GD181-ARMv7
-          path: MuchoSongs-0.1.0-GD181.mucho
+          path: MuchoSongs-0.2.0-GD181.mucho
           if-no-files-found: error

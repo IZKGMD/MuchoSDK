@@ -136,6 +136,12 @@ public final class MainActivity extends Activity {
         }catch(IOException e){content.addView(text(e.getMessage(),14,fg,false));}
         content.addView(text("Legacy metadata registry (not executable)",16,accent,true));
         content.addView(text("GD 1.81 ARM32 plugins",20,fg,true));
+        content.addView(action("Configure music API",v->{
+            EditText url=new EditText(this);url.setSingleLine(true);url.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
+            url.setHint("https://your-server/api/v2/music-library.php");url.setText(LegacySongApi.get(this));
+            new AlertDialog.Builder(this).setTitle("MuchoCore music API").setMessage("Enter your HTTPS music-library.php endpoint. Empty disables lookup. Restart the legacy game to apply.")
+                .setView(url).setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{try{LegacySongApi.set(this,url.getText().toString());Toast.makeText(this,"API setting saved",Toast.LENGTH_SHORT).show();}catch(IOException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}}).show();
+        }));
         content.addView(action("Import ARM32 .mucho",v->new AlertDialog.Builder(this).setTitle("Trusted native code only")
             .setMessage("ARM32 plugins run with host permissions. Only install trusted packages. Disabled by default; restart the legacy game after enabling.")
             .setNegativeButton("Cancel",null).setPositiveButton("Choose file",(d,w)->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),MOD_ARM32)).show()));

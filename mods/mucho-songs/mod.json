@@ -3,9 +3,9 @@
   "abi": 1,
   "id": "mucho.songs",
   "name": "Mucho Songs",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "MuchoSDK",
-  "description": "Independent Custom Songs selector for GD 1.81",
+  "description": "Independent Custom Songs selector with MuchoCore API lookup",
   "game": "1.81",
   "arch": "armeabi-v7a",
   "engine_sha256": "1be5bda845ee019844cc9c2994204f103d89d5106c04532faef38157e2033739"

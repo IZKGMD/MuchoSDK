@@ -5,3 +5,6 @@ Independent .mucho plugin for GD 1.81 build20 ARMv7, native ABI 1 with optional 
 GET /v1/songs/ng/{id}
 GET /v1/songs/custom/{id}
 Return source, id, title, artist, audio_url, size, sha256. IDs independent and positive 32-bit; server exposes only audio it is authorized to distribute. Next step: independent player with exact editor/play lifecycle and synchronization, not redirection of stock song IDs. Physical test needed for modal placement, touch priority, plugin linking and level identity.
+
+## 0.2.0 — actual metadata lookup
+Requires MuchoSDK 0.10.1. In launcher Mods > Configure music API enter your HTTPS endpoint, e.g. https://your-server/api/v2/music-library.php, then restart the guest. Find uses op=newgrounds or op=muchocore with id. The API returns version 1, track.id/title/artist/bytes/url/sha256/source. The host validates source/ID, MP3 path, size and hash shape; requests run off the GL thread; stale responses are ignored. Existing MuchoCore main resolves only verified locally hosted tracks associated with the Newgrounds ID, not every track on Newgrounds. No Newgrounds scraping or stock song substitution. No download or playback yet. Selection persists only in memory for positive level IDs; unsaved levels can look up metadata but cannot save a binding. User must provide a deployed compatible endpoint.

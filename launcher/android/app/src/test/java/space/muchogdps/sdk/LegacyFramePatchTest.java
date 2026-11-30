@@ -30,8 +30,8 @@ public class LegacyFramePatchTest {
         boolean found=false;
         for(ClassDef c:dex.getClasses())if(LegacyFramePatch.GUEST_UI.equals(c.getType())){
             java.util.Set<String> names=new java.util.HashSet<>();
-            for(Method m:c.getMethods()){names.add(m.getName());assertEquals("I",m.getReturnType());assertEquals(0x109,m.getAccessFlags());assertNull(m.getImplementation());}
-            assertEquals(new java.util.HashSet<>(java.util.Arrays.asList("tick","registerMod","tickMods")),names);found=true;
+            for(Method m:c.getMethods()){names.add(m.getName());assertEquals(m.getName().equals("pollSong")?"Ljava/lang/String;":m.getName().equals("songResult")?"V":"I",m.getReturnType());assertEquals(0x109,m.getAccessFlags());assertNull(m.getImplementation());}
+            assertEquals(new java.util.HashSet<>(java.util.Arrays.asList("tick","registerMod","tickMods","pollSong","songResult")),names);found=true;
         }
         assertTrue(found);
     }
