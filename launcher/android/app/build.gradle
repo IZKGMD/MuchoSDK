@@ -3,7 +3,7 @@ android {
     namespace 'space.muchogdps.sdk'
     compileSdk 35
     buildToolsVersion '35.0.0'
-    defaultConfig { applicationId 'space.muchogdps.sdk'; minSdk 23; targetSdk 35; versionCode 26; versionName '0.6.5-ui-motion' }
+    defaultConfig { applicationId 'space.muchogdps.sdk'; minSdk 23; targetSdk 35; versionCode 27; versionName '0.6.6-native-fade' }
     sourceSets { main { assets.srcDirs += '../../../versions'; jniLibs.srcDirs += 'src/main/jniLibs' } }
 }
 

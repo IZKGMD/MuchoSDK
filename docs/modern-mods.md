@@ -39,3 +39,6 @@ Preserve the approved 0.6.3 skin and layout. Remove redundant side import and ru
 
 ## 0.6.5 native UI motion
 Preserves 0.6.4 visual layout. Independent transparent foreground CCLayerColor above stationary GD gradient; frame-tick animation with steady clock and cubic ease-out / quadratic ease-in. Opening 220 ms, closing 160 ms, page-out 90 ms and page-in 150 ms. Direction-aware pagination/filter changes and short vertical workspace changes; same-page toggles/refresh remain immediate. Native CCMenu is disabled during transitions and stale requests cleared. Scene changes discard stale UI pointers. No new game exports required. Unit tests cover endpoints, direction, clamping and finite scale; device rendering/touch and text input during transitions remain unverified. Previous debug signing key unavailable.
+
+## 0.6.6 Geode-reference fade
+Geode v6.1.0 ModsLayer::scene and onBack use CCTransitionFade(.5f); gotoTab updates immediately. MuchoSDK implements equivalent 500ms fade on existing MenuLayer using verified CCLayerColor::setOpacity export from exact GD 2.209 ARM64 library. Scene kept intact; swap at black and lock menus during fade. No zoom/slides. No Geode code or artwork. Device verification and consistent signing remain outstanding.
