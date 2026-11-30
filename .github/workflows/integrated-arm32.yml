@@ -22,7 +22,7 @@ jobs:
           java-version: '21'
       - name: Install Android SDK
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.13113456'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
       - name: Retrieve pinned upstream source and verified native artifacts
         run: |
           git clone --depth 1 --branch v0.1.5 https://github.com/dima-xd/armbat.git /tmp/armbat
@@ -31,7 +31,10 @@ jobs:
           python3 tools/integrate_armbat.py "$GITHUB_WORKSPACE" /tmp/armbat /tmp/armbat.apk /tmp/mucho.apk
       - name: Build guest ARMv7 smoke module
         run: |
-          TOOL="$ANDROID_HOME/ndk/29.0.13113456/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          NDK="$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          TOOL="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$TOOL/armv7a-linux-androideabi21-clang"
+          echo "Using preinstalled NDK: $NDK"
           OUT=/tmp/armbat/app/src/main/assets/legacy-probe
           mkdir -p "$OUT"
           "$TOOL/armv7a-linux-androideabi21-clang" -shared -fPIC -nostdlib -Wl,--no-undefined -Wl,--hash-style=sysv -Wl,-soname,libmucho_legacy_smoke.so -o "$OUT/libmucho_legacy_smoke.so" native/examples/legacy_smoke.c
