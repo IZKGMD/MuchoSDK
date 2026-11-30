@@ -8,7 +8,7 @@ on:
       - '.github/workflows/mucho-songs.yml'
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   package:
     runs-on: ubuntu-latest
@@ -39,3 +39,19 @@ jobs:
           name: MuchoSongs-GD181-ARMv7
           path: MuchoSongs-*-GD181.mucho
           if-no-files-found: error
+      - name: Publish direct plugin download
+        if: github.repository == 'IZKGMD/MuchoSDK' && github.ref == 'refs/heads/modern-standalone-host'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(python3 -c 'import json; print(json.load(open("mods/mucho-songs/mod.json"))["version"])')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          asset="MuchoSongs-$version-GD181.mucho"
+          tag="mucho-songs-v$version"
+          sha256sum "$asset" > "$asset.sha256"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; leaving its files unchanged."
+          else
+            gh release create "$tag" "$asset" "$asset.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Mucho Songs $version (GD 1.81 ARMv7)" --notes "Direct .mucho package; no extraction required. Import via Mods > Import ARM32 .mucho in MuchoSDK 0.10.2. Preview: physical touch verification pending." --prerelease --latest=false
+          fi
