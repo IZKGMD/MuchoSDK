@@ -1,6 +1,6 @@
 # MuchoNewgrounds API v1
 
-Source snapshot of the live PHP 8.2+ module from [MuchoCore commit e99633bbd52f33dc4f7e14d248e051e0283f0e35](https://github.com/IZKGMD/GMDmucho-core/commit/e99633bbd52f33dc4f7e14d248e051e0283f0e35). MIT license. No credentials, databases, audio files or server configuration included.
+Source snapshot of the live PHP 8.2+ module from [MuchoCore commit ac0d68cbab5c368092ee7b1aaae00d0fcb11a569](https://github.com/IZKGMD/GMDmucho-core/commit/ac0d68cbab5c368092ee7b1aaae00d0fcb11a569). MIT license. No credentials, databases, audio files or server configuration included.
 
 Live endpoint: https://muchogdps.space/api/v2/newgrounds.php
 
@@ -28,3 +28,6 @@ Configure an authorized HTTPS JSON provider using MUCHO_NG_PROVIDER_URL and opti
 
 ## Verified metadata index
 GET ?op=metadata&id=576668 returns real metadata verified from the public page. Records under resources/newgrounds are operator-maintained; no automated full catalog import or audio rights are implied. A metadata-only result is not playable.
+
+## Version 1.2
+GD wire protocol metadata parser and optional automatic MP3 import from an authorized JSON provider. Both newgrounds.php and music-library.php now share the same resolver. See [server configuration and provider contract](https://github.com/IZKGMD/GMDmucho-core/blob/ac0d68cbab5c368092ee7b1aaae00d0fcb11a569/docs/MUCHO_NEWGROUNDS_API.md). Auto import is disabled by default; no external provider is configured on the public server. Integration tests require PHP PDO SQLite and mbstring, use injected local transport, and never fetch third-party music.
