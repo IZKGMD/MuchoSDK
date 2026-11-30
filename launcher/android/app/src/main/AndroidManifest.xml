@@ -4,6 +4,7 @@
   <uses-permission android:name="android.permission.VIBRATE"/>
   <queries>
     <package android:name="com.robtopx.geometryjump" />
+    <package android:name="dev.armbat" />
     <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
   </queries>
   <application android:appComponentFactory=".MuchoComponentFactory" android:label="MuchoSDK" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false">

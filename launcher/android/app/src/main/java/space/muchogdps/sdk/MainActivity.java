@@ -25,7 +25,7 @@ public final class MainActivity extends Activity {
     private TextView report;
     private Button pick;
     private String inspectedPackage;
-    private static final int PICK = 1, MOD = 2, PROBE_INPUT=3, PROBE_OUTPUT=4, MOD_NATIVE=5;
+    private static final int PICK = 1, MOD = 2, PROBE_INPUT=3, PROBE_OUTPUT=4, MOD_NATIVE=5, LEGACY_ARM_INPUT=6;
     private Uri probeInput;
     private boolean preparingProbe=false;
     private LinearLayout layout, content;
@@ -33,6 +33,7 @@ public final class MainActivity extends Activity {
     private LaunchDebug debug;
     private String selectedTab="Games";
     private boolean inspecting=false;
+    private boolean legacyArmInspecting=false;
     private final int bg=0xff101017, panel=0xff21192e, fg=0xfff3f0f8, accent=0xffba9cee;
     private int dp(int value){return (int)(value*getResources().getDisplayMetrics().density+.5f);}
     private TextView text(String value,int size,int color,boolean bold){
@@ -58,7 +59,7 @@ public final class MainActivity extends Activity {
             view.setPadding(dp(20),dp(20)+insets.getSystemWindowInsetTop(),dp(20),dp(12)+insets.getSystemWindowInsetBottom());return insets;
         });
         layout.addView(text("MuchoSDK",28,fg,true));
-        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.7.0 MUCHO PACKAGES",12,accent,true));
+        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.7.1 LEGACY ARM32 PREVIEW",12,accent,true));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(0,dp(16),0,dp(8));scroll.addView(content);
         layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -80,6 +81,13 @@ public final class MainActivity extends Activity {
             content.addView(action("Launch GD 2.209 with MuchoSDK (ARM64)",v->chooseModernGame(true)));
             content.addView(action("Modern ARM64 compatibility test",v->chooseModernGame(false)));
             content.addView(action("Last hosted session report",v->showModernReport()));
+        }
+        if(ArmbatBridge.supported()){
+            content.addView(text("Legacy ARM32 • external compatibility backend",15,accent,true));
+            Button legacy=action("Import old GD APK into Armbat",v->chooseLegacyArm());
+            legacy.setEnabled(!legacyArmInspecting);content.addView(legacy);
+            content.addView(action("Open Armbat library",v->openLegacyBackend()));
+            content.addView(text("Experimental launch only. No in-game MuchoSDK on ARM32 yet. Armbat keeps its own game saves.",13,fg,false));
         }
         content.addView(action("Launch without SDK",v->chooseGame(false)));
         content.addView(action("Prepare legacy test APK (FrameProbe)",v->{
@@ -165,6 +173,7 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int req,int result,Intent data) {
         super.onActivityResult(req,result,data);
         if(result!=RESULT_OK||data==null||data.getData()==null)return;
+        if(req==LEGACY_ARM_INPUT){inspectLegacyArm(data.getData());return;}
         if(req==PROBE_INPUT){
             probeInput=data.getData();
             try{getContentResolver().takePersistableUriPermission(probeInput,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(SecurityException ignored){}
@@ -304,6 +313,64 @@ public final class MainActivity extends Activity {
         }).start();
     }
 
+    private boolean ensureLegacyBackend(){
+        if(!ArmbatBridge.supported())return false;
+        if(ArmbatBridge.launcher(this)!=null)return true;
+        new AlertDialog.Builder(this).setTitle("Armbat backend is not installed")
+            .setMessage("Install the official Armbat v0.1.5 release separately. It uses shared storage for its game library and saves. MuchoSDK does not request any new storage permissions. Open Armbat once to complete its own setup, then return here.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Official release",(d,w)->{
+                try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(ArmbatBridge.RELEASE)));}
+                catch(RuntimeException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}
+            }).show();
+        return false;
+    }
+    private void openLegacyBackend(){
+        if(!ensureLegacyBackend())return;
+        try{ArmbatBridge.open(this);}catch(RuntimeException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}
+    }
+    private void chooseLegacyArm(){
+        if(legacyArmInspecting||!ensureLegacyBackend())return;
+        new AlertDialog.Builder(this).setTitle("Legacy ARM32 backend")
+            .setMessage("Choose your own trusted old GD APK. The original stays unchanged. Armbat imports the file into its own library; tap the game there to start. Importing another version of the same package can replace Armbat's existing archive. Back up guest saves first. This is a launch experiment, not a mod loader yet.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Choose APK",(d,w)->
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),LEGACY_ARM_INPUT)).show();
+    }
+    private void inspectLegacyArm(Uri uri){
+        if(legacyArmInspecting)return;
+        legacyArmInspecting=true;
+        debug.log("LEGACY_ARM_PREFLIGHT","Inspecting chosen archive");
+        games();
+        new Thread(()->{
+            String result;boolean ok=false;File tmp=null;
+            try{
+                tmp=File.createTempFile("legacy-preflight-",".apk",getCacheDir());
+                try(InputStream in=getContentResolver().openInputStream(uri);OutputStream out=new FileOutputStream(tmp)){
+                    LocalTestApk.transfer(in,out,LegacyArmArchive.MAX_BYTES);
+                }
+                LegacyArmArchive a=LegacyArmArchive.inspect(tmp);
+                PackageInfo p=getPackageManager().getPackageArchiveInfo(tmp.getPath(),0);
+                if(p==null)throw new IOException("Android could not parse APK manifest");
+                result="Package: "+p.packageName+"\nVersion: "+p.versionName+"\n"+a.report();
+                ok=true;
+            }catch(Exception e){result="FAILED: "+e.getMessage();}
+            finally{if(tmp!=null)tmp.delete();}
+            final boolean accepted=ok;final String detail=result;
+            runOnUiThread(()->{
+                legacyArmInspecting=false;
+                debug.log(accepted?"LEGACY_ARM_PREFLIGHT_OK":"LEGACY_ARM_PREFLIGHT_FAILED",detail);
+                if(isDestroyed())return;
+                lastReport=detail;getPreferences(MODE_PRIVATE).edit().putString("last_apk_report",detail).apply();
+                if("Games".equals(selectedTab))games();
+                AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle(accepted?"ARM32 candidate":"Archive rejected")
+                    .setMessage(detail).setNegativeButton("Close",null);
+                if(accepted)d.setPositiveButton("Import into Armbat",(dialog,w)->{
+                    try{ArmbatBridge.importArchive(this,uri);debug.log("LEGACY_ARM_IMPORT_SENT","Read-only URI handoff; guest launch not verified");}
+                    catch(RuntimeException e){debug.log("LEGACY_ARM_IMPORT_FAILED",e.toString());Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}
+                });
+                d.show();
+            });
+        }).start();
+    }
     private void chooseModernGame(boolean launch){
         Map<String,String> all=new TreeMap<>(), likely=new TreeMap<>();
         PackageManager pm=getPackageManager();
