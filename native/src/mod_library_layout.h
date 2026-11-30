@@ -17,6 +17,21 @@ constexpr float searchW=innerW-8-3*toolW-3*toolGap;
 constexpr float searchX=innerX+4+searchW/2;
 constexpr float rowH=25,rowStep=27,firstRow=157;
 constexpr float rowY(std::size_t i){return firstRow-rowStep*static_cast<float>(i);}
+// Shared inner page rectangle; all non-library pages have a heading band.
+constexpr float pageContentH=toolbarY+toolbarH-innerY;
+constexpr float pageTitleY=201,pagePad=8;
+constexpr float statY=151,statH=35,statGap=6;
+constexpr float statW=(innerW-2*pagePad-2*statGap)/3;
+constexpr float statX(std::size_t i){return innerX+pagePad+i*(statW+statGap);}
+constexpr float infoH=20,infoStep=23;
+constexpr float infoY(std::size_t i){return 123-i*infoStep;}
+constexpr float guideH=38,guideStep=44;
+constexpr float guideY(std::size_t i){return 145-i*guideStep;}
+static_assert(pageTitleY+10<=innerY+pageContentH,"Title inside page");
+static_assert(statY+statH<pageTitleY-9,"Stats below heading");
+static_assert(statX(2)+statW<=innerX+innerW-pagePad+0.001f,"Stats centered");
+static_assert(infoY(0)+infoH<statY&&infoY(3)>=innerY+pagePad/2,"Runtime rows inside page");
+static_assert(guideY(0)+guideH<pageTitleY-9&&guideY(2)>=innerY+pagePad/2,"Guide inside page");
 constexpr float sideLeft=24,sideRight=480-sideLeft,sideSize=25;
 constexpr float sideY(std::size_t i){return footerY+footerH/2+37*i;}
 static_assert(rowY(pageSize-1)>=innerY,"Last row fits");
