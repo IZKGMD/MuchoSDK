@@ -77,8 +77,8 @@ def compose(mucho, upstream, armbat_apk, mucho_apk):
     s=s[:start]+"    }\n"+s[end:]
     s=s.replace('applicationId = "dev.armbat"','applicationId = "space.muchogdps.sdk"')
     s=s.replace("targetSdk = 36","targetSdk = 35")
-    s=s.replace("versionCode = 6","versionCode = 32")
-    s=s.replace('versionName = "0.1.5"','versionName = "0.8.2-legacy-diagnostics"')
+    s=s.replace("versionCode = 6","versionCode = 33")
+    s=s.replace('versionName = "0.1.5"','versionName = "0.8.3-gd181-compat"')
     s=s.replace('            applicationIdSuffix = ".debug"\n','')
     s=s.replace('            useLegacyPackaging = false','            useLegacyPackaging = false\n            keepDebugSymbols += setOf("**/libarmbat_jni.so", "**/libguestsdk.so", "**/libmucho_cocos.so")')
     s=s.replace('    packaging {\n','    packaging {\n        resources { excludes += setOf("META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/DEPENDENCIES") }\n',1)
@@ -118,7 +118,7 @@ def compose(mucho, upstream, armbat_apk, mucho_apk):
     replace(bridge,"return a.getPackageManager().getLaunchIntentForPackage(PACKAGE);","return new Intent().setClassName(PACKAGE,\"dev.armbat.MainActivity\").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);")
     replace(bridge,'.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);','.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);')
     main=mj/"MainActivity.java"
-    replace(main,"0.7.1 LEGACY ARM32 PREVIEW","0.8.2 LEGACY DIAGNOSTICS")
+    replace(main,"0.7.1 LEGACY ARM32 PREVIEW","0.8.3 GD 1.81 COMPAT")
     replace(main,"Legacy ARM32 • external compatibility backend","Legacy ARM32 • integrated backend")
     replace(main,"Import old GD APK into Armbat","Import old GD APK")
     replace(main,"Open Armbat library","Open Legacy library")

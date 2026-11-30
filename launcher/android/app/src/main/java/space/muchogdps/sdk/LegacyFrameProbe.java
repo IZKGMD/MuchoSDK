@@ -12,7 +12,6 @@ import java.util.function.Supplier;
 /** Host-side diagnostic only. Never loads user modules or uses host dlopen for ARM32. */
 public final class LegacyFrameProbe {
     private static final String TAG = "MuchoSDK.Legacy";
-    private static final String ENGINE = "cfb51b140a65bedba0cb95de1b8255561aa9c7cdca9101f93ac253aa64b74540";
     private static final AtomicInteger frames = new AtomicInteger();
     private static volatile Runnable pending;
     private static volatile LegacyReport report;
@@ -34,7 +33,7 @@ public final class LegacyFrameProbe {
             }
             LegacyArmArchive archive = LegacyArmArchive.inspect(new File(apkPath));
             session.record("ENGINE_INSPECTED", "ABI="+archive.abi+" SHA256="+archive.engineSha256, false);
-            if (!"armeabi-v7a".equals(archive.abi) || !ENGINE.equals(archive.engineSha256)) {
+            if (!LegacyProbeCompatibility.supports(info.versionName,info.versionCode,archive.abi,archive.engineSha256)) {
                 Log.i(TAG, "PROBE_SKIPPED: unknown GD 1.81 ARMv7 engine");
                 session.record("PROBE_SKIPPED","Unknown engine fingerprint; unmodified guest launch",true); return dexFiles;
             }
