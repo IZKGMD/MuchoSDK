@@ -73,7 +73,7 @@ jobs:
               assert int.from_bytes(probe[18:20],"little") == 40
               assert probe == open("/tmp/armbat/app/src/main/assets/legacy-probe/libmucho_legacy_smoke.so","rb").read()
               menu=z.read("assets/legacy-probe/libmucho_legacy_menu.so")
-              assert menu[:6] == b"\\x7fELF\\x01\\x01"
+              assert menu[:6] == bytes.fromhex("7f454c460101"), "Invalid ARMv7 ELF magic/class/endianness"
               assert int.from_bytes(menu[18:20],"little")==40
               assert menu==open("/tmp/armbat/app/src/main/assets/legacy-probe/libmucho_legacy_menu.so","rb").read()
               assert z.testzip() is None
