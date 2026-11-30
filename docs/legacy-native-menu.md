@@ -8,3 +8,6 @@ Expected report: UI_LOAD_BEGIN, UI_BRIDGE_READY, NATIVE_MENU_ATTACHED, NATIVE_PA
 
 ## 0.9.1 device feedback
 0.9.0 device report confirms UI_BRIDGE_READY then status -1 (bind failure). All 20 named exports exist in the audited engine. The archive is loaded by guest bionic; global symbol lookup need not see its local scope. 0.9.1 opens the existing engine handle with RTLD_NOLOAD, resolves symbols against it, and reports distinct handle and symbol error codes. It never deliberately loads another engine copy. The fix remains to be verified on the physical device.
+
+## 0.9.2 Studio UI port
+User confirmed 0.9.1 menu works on Android 17. Port the 2.209 Studio layout and colors to a 480x270 grid, with original GD 1.81 nine-slice buttons/panels, gradient, four tabs, runtime stats, guide and round native M button (text fallback). No external artwork. The stock bottom-row placement is a height-normalized fallback, not a verified row insertion; check overlap on device. Fade transitions run over 30 render callbacks (0.5s at 60 Hz; frame-rate dependent). Tabs refresh immediately. Runtime facts refer to the verified legacy host; third-party ARM32 import and actual mod listing/loading are not implemented and the UI says so. Device testing required for new skin, layout, fade and touch behavior.
