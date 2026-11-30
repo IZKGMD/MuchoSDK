@@ -7,6 +7,7 @@ import java.io.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /** Host-side diagnostic only. Never loads user modules or uses host dlopen for ARM32. */
 public final class LegacyFrameProbe {
@@ -14,18 +15,28 @@ public final class LegacyFrameProbe {
     private static final String ENGINE = "cfb51b140a65bedba0cb95de1b8255561aa9c7cdca9101f93ac253aa64b74540";
     private static final AtomicInteger frames = new AtomicInteger();
     private static volatile Runnable pending;
+    private static volatile LegacyReport report;
     private LegacyFrameProbe() {}
 
-    public static List<File> prepare(Context host, String apkPath, List<File> dexFiles, Consumer<String> guestLoad) {
+    public static List<File> prepare(Context host, String apkPath, List<File> dexFiles, Consumer<String> guestLoad, Supplier<String> nativeLog) {
         pending = null;
         frames.set(0);
+        final LegacyReport session = new LegacyReport(host);
+        report = session;
+        session.record("PREFLIGHT", "Inspecting selected guest", false);
         File patched = null, module = null;
         try {
             PackageInfo info = host.getPackageManager().getPackageArchiveInfo(apkPath, 0);
-            if (info == null || !"1.81".equals(info.versionName) || info.versionCode != 20) return dexFiles;
+            if (info == null || !"1.81".equals(info.versionName) || info.versionCode != 20) {
+                session.record("PROBE_SKIPPED", "Expected GD 1.81 versionCode 20; found "+
+                    (info == null ? "unreadable manifest" : info.versionName+" / "+info.versionCode), true);
+                return dexFiles;
+            }
             LegacyArmArchive archive = LegacyArmArchive.inspect(new File(apkPath));
+            session.record("ENGINE_INSPECTED", "ABI="+archive.abi+" SHA256="+archive.engineSha256, false);
             if (!"armeabi-v7a".equals(archive.abi) || !ENGINE.equals(archive.engineSha256)) {
-                Log.i(TAG, "PROBE_SKIPPED: unknown GD 1.81 ARMv7 engine"); return dexFiles;
+                Log.i(TAG, "PROBE_SKIPPED: unknown GD 1.81 ARMv7 engine");
+                session.record("PROBE_SKIPPED","Unknown engine fingerprint; unmodified guest launch",true); return dexFiles;
             }
             int at = -1;
             for (int i = 0; i < dexFiles.size(); i++) {
@@ -63,7 +74,19 @@ public final class LegacyFrameProbe {
             final String path = module.getAbsolutePath();
             List<File> result = new ArrayList<>(dexFiles);
             result.set(at,patched);
-            pending = () -> guestLoad.accept(path);
+            pending = () -> {
+                guestLoad.accept(path);
+                session.record("LOAD_RETURNED", "Guest loader returned; awaiting native evidence", false);
+                new Thread(()->{
+                    boolean verified=false;
+                    try { verified=LegacyReport.verifyNative(nativeLog.get(),path); }
+                    catch (RuntimeException | LinkageError e) { Log.w(TAG,"Native log unavailable",e); }
+                    session.record(verified ? "GUEST_CODE_CONFIRMED" : "LOAD_RETURNED_UNVERIFIED",
+                        verified ? "Armbat reported JNI_OnLoad=0x00010006 for this session's ARMv7 smoke module"
+                                 : "Loader returned, but exact JNI_OnLoad evidence was not available",true);
+                },"mucho-native-evidence").start();
+            };
+            session.record("PROBE_PREPARED","Read-only staged DEX; waiting for render callback",false);
             Log.i(TAG,"PROBE_PREPARED: GD 1.81 ARMv7, original APK unchanged");
             return result;
         } catch (Exception | LinkageError e) {
@@ -71,6 +94,7 @@ public final class LegacyFrameProbe {
             if (patched != null) patched.delete();
             if (module != null) module.delete();
             Log.w(TAG,"PROBE_SKIPPED: using original guest dex",e);
+            session.record("PROBE_SKIPPED",e.getClass().getSimpleName()+": "+e.getMessage(),true);
             return dexFiles;
         }
     }
@@ -80,15 +104,21 @@ public final class LegacyFrameProbe {
         Runnable action = pending;
         if (action == null) return;
         int frame = frames.incrementAndGet();
-        if (frame == 1) Log.i(TAG,"FIRST_GUEST_FRAME");
+        LegacyReport session = report;
+        if (frame == 1) {
+            Log.i(TAG,"FIRST_GUEST_FRAME");
+            if(session!=null)session.record("FIRST_GUEST_FRAME","Renderer returned; waiting for frame 60",false);
+        }
         if (frame != 60) return;
         pending = null;
         try {
             Log.i(TAG,"GUEST_SMOKE_LOAD_BEGIN");
+            if(session!=null)session.record("GUEST_SMOKE_LOAD_BEGIN","Frame 60; invoking guest linker",false);
             action.run();
             Log.i(TAG,"GUEST_SMOKE_LOAD_RETURNED; verify Armbat JNI_OnLoad result");
         } catch (Exception | LinkageError e) {
             Log.e(TAG,"GUEST_SMOKE_LOAD_FAILED",e);
+            if(session!=null)session.record("GUEST_SMOKE_LOAD_FAILED",e.getClass().getSimpleName()+": "+e.getMessage(),true);
         }
     }
 }

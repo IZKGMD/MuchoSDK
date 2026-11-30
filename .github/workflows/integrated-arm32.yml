@@ -49,7 +49,7 @@ jobs:
           TOOL="$ANDROID_HOME/build-tools/36.0.0"
           "$TOOL/apksigner" verify --verbose --print-certs "$APK" > SIGNATURE.txt
           "$TOOL/zipalign" -c -P 16 4 "$APK"
-          "$TOOL/aapt" dump badging "$APK" | grep "package: name='space.muchogdps.sdk' versionCode='31'"
+          "$TOOL/aapt" dump badging "$APK" | grep "package: name='space.muchogdps.sdk' versionCode='32'"
           "$TOOL/aapt" dump xmltree "$APK" AndroidManifest.xml > MANIFEST.txt
           grep -F 'dev.armbat.MainActivity' MANIFEST.txt
           grep -F ':arm32' MANIFEST.txt
@@ -70,13 +70,13 @@ jobs:
               assert probe == open("/tmp/armbat/app/src/main/assets/legacy-probe/libmucho_legacy_smoke.so","rb").read()
               assert z.testzip() is None
           PY
-          cp "$APK" MuchoSDK-0.8.1-legacy-probe.apk
-          sha256sum MuchoSDK-0.8.1-legacy-probe.apk > SHA256SUMS.txt
+          cp "$APK" MuchoSDK-0.8.2-legacy-diagnostics.apk
+          sha256sum MuchoSDK-0.8.2-legacy-diagnostics.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: MuchoSDK-Integrated-ARM32
           path: |
-            MuchoSDK-0.8.1-legacy-probe.apk
+            MuchoSDK-0.8.2-legacy-diagnostics.apk
             SHA256SUMS.txt
             SIGNATURE.txt
             MANIFEST.txt

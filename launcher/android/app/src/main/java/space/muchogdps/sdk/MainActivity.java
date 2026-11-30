@@ -34,6 +34,8 @@ public final class MainActivity extends Activity {
     private String selectedTab="Games";
     private boolean inspecting=false;
     private boolean legacyArmInspecting=false;
+    private TextView legacyStatus;
+    private boolean exportingLegacy=false;
     private final int bg=0xff101017, panel=0xff21192e, fg=0xfff3f0f8, accent=0xffba9cee;
     private int dp(int value){return (int)(value*getResources().getDisplayMetrics().density+.5f);}
     private TextView text(String value,int size,int color,boolean bold){
@@ -87,6 +89,7 @@ public final class MainActivity extends Activity {
             Button legacy=action("Import old GD APK into Armbat",v->chooseLegacyArm());
             legacy.setEnabled(!legacyArmInspecting);content.addView(legacy);
             content.addView(action("Open Armbat library",v->openLegacyBackend()));
+            if(integratedLegacy())addLegacyDiagnostics();
             content.addView(text("Experimental launch only. No in-game MuchoSDK on ARM32 yet. Armbat keeps its own game saves.",13,fg,false));
         }
         content.addView(action("Launch without SDK",v->chooseGame(false)));
@@ -274,12 +277,14 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();
         if(debug!=null){debug.log("LAUNCHER_RESUME","pid="+android.os.Process.myPid());if("Debug".equals(selectedTab))debugPage();}
+        if(legacyStatus!=null && "Games".equals(selectedTab))refreshLegacyStatus();
     }
     private void debugPage(){
         selectedTab="Debug";content.removeAllViews();
         content.addView(text("Launch debugger",24,fg,true));
         content.addView(text("Legacy host: experimental (see logcat MuchoSDK.Host / MuchoSDK.Game).\nModern ARM64: local native mod loader (experimental).",15,accent,true));
         content.addView(action("Refresh report",v->debugPage()));
+        if(integratedLegacy())addLegacyDiagnostics();
         content.addView(action("Share debug report",v->{
             Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain");
             send.putExtra(Intent.EXTRA_SUBJECT,"MuchoSDK 0.3.1 debug");
@@ -291,6 +296,43 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("Clear",(d,w)->{debug.clear();debugPage();}).show();
         }));
         TextView logs=text(debug.report(),13,fg,false);logs.setTypeface(Typeface.MONOSPACE);logs.setTextIsSelectable(true);logs.setPadding(dp(12),dp(12),dp(12),dp(12));logs.setBackground(rounded(panel));content.addView(logs);
+    }
+
+    private boolean integratedLegacy(){
+        return ArmbatBridge.supported() && getPackageName().equals(ArmbatBridge.PACKAGE);
+    }
+    private void refreshLegacyStatus(){
+        if(legacyStatus==null)return;
+        String status=LegacyReportFormat.status(LegacyReport.read(this));
+        legacyStatus.setText("Legacy ARM32: "+status.replace('_',' '));
+        legacyStatus.setTextColor("GUEST_CODE_CONFIRMED".equals(status)?0xff7de4a1:
+            ("GUEST_SMOKE_LOAD_FAILED".equals(status)||"PROBE_SKIPPED".equals(status)?0xffffad9c:accent));
+    }
+    private void addLegacyDiagnostics(){
+        legacyStatus=text("",15,accent,true);
+        content.addView(legacyStatus);refreshLegacyStatus();
+        content.addView(action("Last ARM32 report",v->{
+            refreshLegacyStatus();
+            TextView body=text(LegacyReport.read(this),13,fg,false);
+            body.setTextColor(0xffdddddd);body.setTextIsSelectable(true);body.setPadding(dp(16),dp(12),dp(16),dp(12));
+            body.setTypeface(Typeface.MONOSPACE);
+            ScrollView scroll=new ScrollView(this);scroll.setBackgroundColor(panel);scroll.addView(body);
+            new AlertDialog.Builder(this).setTitle("Legacy ARM32 diagnostics").setView(scroll)
+                .setPositiveButton("Close",null).setNeutralButton("Export logs",(d,w)->exportLegacy()).show();
+        }));
+        content.addView(action("Export logs (Download)",v->exportLegacy()));
+    }
+    private void exportLegacy(){
+        if(exportingLegacy)return;
+        exportingLegacy=true;
+        final String snapshot=LegacyReport.read(this);
+        new Thread(()->{
+            String result;
+            try{result="Saved to "+LegacyReport.export(this,snapshot);}
+            catch(IOException|RuntimeException e){result="Export failed: "+e.getMessage();}
+            final String message=result;
+            runOnUiThread(()->{exportingLegacy=false;if(!isDestroyed())Toast.makeText(this,message,Toast.LENGTH_LONG).show();});
+        },"mucho-export").start();
     }
 
     private void prepareProbe(Uri source,Uri destination){
