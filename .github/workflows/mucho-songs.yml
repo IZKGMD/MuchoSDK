@@ -1,0 +1,41 @@
+name: Mucho Songs ARMv7 package
+on:
+  push:
+    branches: [modern-standalone-host]
+    paths:
+      - 'mods/mucho-songs/**'
+      - 'native/include/mucho/**'
+      - '.github/workflows/mucho-songs.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and validate native plugin
+        run: |
+          set -euo pipefail
+          NDK="$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          TOOL="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          cc -std=c11 -Wall -Wextra -Werror mods/mucho-songs/model_test.c -o /tmp/song-model
+          /tmp/song-model
+          "$TOOL/armv7a-linux-androideabi21-clang" -std=c11 -Wall -Wextra -Werror -O2 -shared -fPIC -nostdlib -Wl,--no-undefined -Wl,--hash-style=sysv -Wl,-soname,libmucho_songs.so -I native/include -o /tmp/mucho-songs.so mods/mucho-songs/songs.c
+          "$TOOL/llvm-readelf" -h /tmp/mucho-songs.so | grep -E 'Machine:.*ARM$'
+          "$TOOL/llvm-readelf" --dyn-syms --wide /tmp/mucho-songs.so > /tmp/song-symbols
+          for s in mucho_mod_init_v1 mucho_mod_tick_v1 mucho_song_request_v1 mucho_song_response_v1; do grep -w "$s" /tmp/song-symbols; done
+          python3 - <<'PY'
+          import json,zipfile,pathlib
+          manifest=pathlib.Path("mods/mucho-songs/mod.json")
+          version=json.loads(manifest.read_text())["version"]
+          with zipfile.ZipFile(f"MuchoSongs-{version}-GD181.mucho","w",zipfile.ZIP_DEFLATED) as z:
+              z.write(manifest,"mod.json")
+              z.write("/tmp/mucho-songs.so","lib/armeabi-v7a/mod.so")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MuchoSongs-GD181-ARMv7
+          path: MuchoSongs-*-GD181.mucho
+          if-no-files-found: error

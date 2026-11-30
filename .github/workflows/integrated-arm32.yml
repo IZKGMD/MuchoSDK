@@ -9,7 +9,6 @@ on:
       - 'native/examples/legacy_mod_loader.c'
       - 'native/include/mucho/mod.h'
       - 'native/include/mucho/song_service.h'
-      - 'mods/mucho-songs/**'
       - 'launcher/android/app/src/**'
       - '.github/workflows/integrated-arm32.yml'
   workflow_dispatch:
@@ -88,7 +87,8 @@ jobs:
           "$TOOL/llvm-readelf" --dyn-syms --wide /tmp/mucho-songs.so | grep mucho_song_response_v1
           python3 - <<'PY'
           import zipfile
-          with zipfile.ZipFile("MuchoSongs-0.2.0-GD181.mucho","w",zipfile.ZIP_DEFLATED) as z:
+          version=__import__("json").load(open("mods/mucho-songs/mod.json"))["version"]
+          with zipfile.ZipFile(f"MuchoSongs-{version}-GD181.mucho","w",zipfile.ZIP_DEFLATED) as z:
               z.write("mods/mucho-songs/mod.json","mod.json")
               z.write("/tmp/mucho-songs.so","lib/armeabi-v7a/mod.so")
           PY
@@ -148,5 +148,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: MuchoSongs-GD181-ARMv7
-          path: MuchoSongs-0.2.0-GD181.mucho
+          path: MuchoSongs-*-GD181.mucho
           if-no-files-found: error

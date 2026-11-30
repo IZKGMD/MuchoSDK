@@ -3,7 +3,7 @@
   "abi": 1,
   "id": "mucho.songs",
   "name": "Mucho Songs",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": "MuchoSDK",
   "description": "Independent Custom Songs selector with MuchoCore API lookup",
   "game": "1.81",

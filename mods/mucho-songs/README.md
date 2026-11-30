@@ -11,3 +11,6 @@ Requires MuchoSDK 0.10.1. In launcher Mods > Configure music API enter your HTTP
 
 ## Central music service
 The 0.10.2 host defaults to https://muchogdps.space/api/v2/music-library.php (operator must deploy the compatible PHP8 service). An explicitly empty setting disables lookups. Launcher Mods > Find song by YouTube link looks up approved audio associated with a video and returns its Custom ID; Upload audio file opens the configured server's dashboard. No media extraction; use a file the uploader has permission to redistribute. Plugin binary remains 0.2.0 and retains numeric Newgrounds/Custom input. Production deployment and phone integration not yet confirmed.
+
+## 0.2.1 touch hotfix
+Physical screenshot confirmed plugin loading and tab drawing on GD 1.81 but taps were swallowed. Audited FLAlertLayer::registerWithTouchDispatcher at 0x19c1d0: priority 0x80000001 (INT_MIN+1), swallow=true. Both plugin menus now use INT_MIN, after confirming their registered touch handler. CCMenu::setHandlerPriority at 0x254396 and registerWithTouchDispatcher at 0x254112 use the CCTouchDelegate subobject at +0xe8. The Custom Songs tab is now to the right of OK. No APK change required: remove old 0.2.0 from launcher Mods, install 0.2.1, enable, and restart guest. Touch behavior must be re-tested physically. No playback changes.

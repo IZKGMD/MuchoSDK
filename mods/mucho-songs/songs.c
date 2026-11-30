@@ -3,6 +3,7 @@
 #include "mucho/mod.h"
 #include "song_model.h"
 #include "mucho/song_service.h"
+#include <limits.h>
 typedef struct {float w,h;} Size;
 typedef struct {void(*fn)(void*,void*);uint32_t adjustment;} Selector;
 _Static_assert(sizeof(void*)==4&&sizeof(Selector)==8,"ARM EABI");
@@ -17,6 +18,7 @@ static struct {
     void*(*color)(const unsigned char*,float,float);
     void*(*slice)(const char*);void(*sliceSize)(void*,const Size*);void(*sliceColor)(void*,const unsigned char*);
     void(*priority)(void*,int);_Bool(*enabled)(void*);void(*enable)(void*,_Bool);
+    void*(*dispatcher)(void*);void*(*handler)(void*,void*);int(*handlerPriority)(void*);
     void*(*editor)(void*);void*(*getLevel)(void*);int(*mid)(void*);
     void *scene,*settings,*editorTable,*levelTable,*menuTable;
 } a;
@@ -36,6 +38,7 @@ __attribute__((visibility("default"))) int mucho_mod_init_v1(const mucho_mod_hos
     B(sliceSize,"_ZN7cocos2d9extension14CCScale9Sprite14setContentSizeERKNS_6CCSizeE");
     B(sliceColor,"_ZN7cocos2d9extension14CCScale9Sprite8setColorERKNS_10_ccColor3BE");
     B(priority,"_ZN7cocos2d6CCMenu18setHandlerPriorityEi");B(enabled,"_ZN7cocos2d6CCMenu9isEnabledEv");B(enable,"_ZN7cocos2d6CCMenu10setEnabledEb");
+    B(dispatcher,"_ZN7cocos2d10CCDirector18getTouchDispatcherEv");B(handler,"_ZN7cocos2d17CCTouchDispatcher11findHandlerEPNS_15CCTouchDelegateE");B(handlerPriority,"_ZN7cocos2d14CCTouchHandler11getPriorityEv");
     B(editor,"_ZNK18LevelSettingsLayer14getEditorLayerEv");B(getLevel,"_ZNK16LevelEditorLayer8getLevelEv");B(mid,"_ZNK11GJGameLevel7getM_IDEv");
     B(scene,"_ZTVN7cocos2d7CCSceneE");B(settings,"_ZTV18LevelSettingsLayer");B(editorTable,"_ZTV16LevelEditorLayer");
     B(levelTable,"_ZTV11GJGameLevel");B(menuTable,"_ZTVN7cocos2d6CCMenuE");
@@ -44,11 +47,22 @@ __attribute__((visibility("default"))) int mucho_mod_init_v1(const mucho_mod_hos
 enum{TAB=0x4d534f4e,PANEL=0x4d534f50};
 static int request,levelId;static SongRef draft;
 static uint32_t token,queued;static int found;static SongRef lookup;
-static void *owner,*idLabel,*sourceLabel,*statusLabel;
+static void *owner,*idLabel,*sourceLabel,*statusLabel,*panelMenu;
 static void* locks[64];static unsigned nlocked;
 static struct {int id;SongRef song;} choices[64];
 static unsigned choiceCount;
 static int exact(void* n,void* v){return n&&*(void**)n==(char*)v+8;}
+/* GD 1.81 build 20: FLAlertLayer registers at INT_MIN+1 and swallows
+ * every touch. CCMenu CCTouchDelegate is at +0xe8, verified in its
+ * registerWithTouchDispatcher and setHandlerPriority implementations.
+ * Do not call setHandlerPriority until its delegate is registered. */
+static void prioritize(void* menu){
+    if(!exact(menu,a.menuTable))return;
+    void* director=a.director();if(!director)return;
+    void* dispatcher=a.dispatcher(director);if(!dispatcher)return;
+    void* handler=a.handler(dispatcher,(char*)menu+0xe8);
+    if(handler&&a.handlerPriority(handler)!=INT_MIN)a.priority(menu,INT_MIN);
+}
 static void* find(void* n,void* table,unsigned depth,unsigned* budget){
     if(!n||!*budget)return 0;
     --*budget;if(exact(n,table))return n;if(!depth)return 0;
@@ -111,7 +125,7 @@ static void restore(void* n,unsigned depth,unsigned* budget){
 }
 static void closePanel(void* layer){
     if(a.byTag(layer,PANEL))a.remove(layer,PANEL,1);
-    unsigned budget=512;restore(layer,5,&budget);nlocked=0;idLabel=sourceLabel=statusLabel=0;queued=0;found=0;++token;
+    unsigned budget=512;restore(layer,5,&budget);nlocked=0;idLabel=sourceLabel=statusLabel=panelMenu=0;queued=0;found=0;++token;
 }
 static int openPanel(void* layer,Size win){
     float u=win.w/480<win.h/270?win.w/480:win.h/270;
@@ -139,7 +153,7 @@ static int openPanel(void* layer,Size win){
     a.add(panel,menu,3,0);
     nlocked=0;unsigned budget=512;if(!collect(layer,5,&budget)){nlocked=0;return 0;}
     for(unsigned i=0;i<nlocked;i++)a.enable(locks[i],0);
-    a.add(layer,panel,1001,PANEL);a.priority(menu,-1000);
+    a.add(layer,panel,1001,PANEL);panelMenu=menu;prioritize(menu);
     showId();return 1;
 #undef BTN
 #undef X
@@ -149,8 +163,9 @@ static int attach(void* layer,Size win){
     void* menu=a.menu();if(!menu)return 0;
     float u=win.w/480<win.h/270?win.w/480:win.h/270;
     a.pos(menu,0,0);
-    if(!button(menu,layer,"Custom Songs",win.w/2,win.h*0.06f,112,22,u,openTab))return 0;
-    a.add(layer,menu,1000,TAB);a.priority(menu,-1000);return 1;
+    /* Adjacent to OK, not over it. Leave the stock arrows and toggles clear. */
+    if(!button(menu,layer,"Custom Songs",win.w/2+86*u,win.h*0.105f,94,20,u,openTab))return 0;
+    a.add(layer,menu,1000,TAB);prioritize(menu);return 1;
 }
 static void loadChoice(int id){
     draft=(SongRef){0,0};
@@ -166,13 +181,15 @@ __attribute__((visibility("default"))) int mucho_mod_tick_v1(void){
     void* d=a.director();if(!d)return 0;
     void* scene=*(void**)((char*)d+0xa0);unsigned budget=512;
     void* layer=exact(scene,a.scene)?find(scene,a.settings,5,&budget):0;
-    if(layer!=owner){owner=layer;request=0;nlocked=0;idLabel=sourceLabel=statusLabel=0;levelId=0;queued=0;found=0;++token;
+    if(layer!=owner){owner=layer;request=0;nlocked=0;idLabel=sourceLabel=statusLabel=panelMenu=0;levelId=0;queued=0;found=0;++token;
         if(layer){void* e=a.editor(layer);if(exact(e,a.editorTable)){void* level=a.getLevel(e);if(exact(level,a.levelTable))levelId=a.mid(level);}loadChoice(levelId);}
     }
     if(!layer)return 0;
     Size win;a.size(&win,d);
     if(!(win.w>=200&&win.w<=4096&&win.h>=100&&win.h<=4096))return 0;
     if(!a.byTag(layer,TAB)){if(!attach(layer,win))return -1;}
+    prioritize(a.byTag(layer,TAB));
+    if(a.byTag(layer,PANEL)){prioritize(panelMenu);}else if(panelMenu){panelMenu=idLabel=sourceLabel=statusLabel=0;queued=0;found=0;++token;}
     if(request==1){request=0;if(!a.byTag(layer,PANEL)&&!openPanel(layer,win)){closePanel(layer);return -1;}}
     else if(request==2){request=0;closePanel(layer);}
     else if(request==3){request=0;if(statusLabel)a.string(statusLabel,saveChoice()?"ID saved for this session":"Selection unavailable");}
