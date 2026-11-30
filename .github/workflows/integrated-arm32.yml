@@ -21,9 +21,39 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install Android SDK
+      - name: Prepare Android SDK (reuse runner installation)
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+          packages=()
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar" || packages+=('platforms;android-36')
+          test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" || packages+=('build-tools;36.0.0')
+          if (( ${#packages[@]} )); then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "${packages[@]}"
+          else
+            echo "Android SDK already installed"
+          fi
+      - name: Restore Gradle caches
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Select JVM test scope
+        id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          scope=full
+          if [[ "$EVENT" == push && "$BEFORE" =~ ^[0-9a-f]{40}$ && "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
+            if git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE"; then
+              if git diff --name-only "$BEFORE" HEAD > /tmp/mucho-changes.txt; then
+                if [[ -s /tmp/mucho-changes.txt ]] && ! grep -Evq '^native/examples/legacy_(menu|smoke)\.c$' /tmp/mucho-changes.txt; then
+                  scope=legacy
+                fi
+              fi
+            fi
+          fi
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+          printf 'JVM test scope: %s\n' "$scope" | tee TEST_SCOPE.txt
+          cat TEST_SCOPE.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Retrieve pinned upstream source and verified native artifacts
         run: |
           git clone --depth 1 --branch v0.1.5 https://github.com/dima-xd/armbat.git /tmp/armbat
@@ -46,7 +76,14 @@ jobs:
           "$TOOL/llvm-readelf" --dyn-syms --wide "$OUT/libmucho_legacy_menu.so" | grep Java_space_muchogdps_legacy_GuestUi_tick
       - name: Compile integrated application and run JVM tests
         working-directory: /tmp/armbat
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+        env:
+          TEST_SCOPE: ${{ steps.scope.outputs.scope }}
+        run: |
+          if [[ "$TEST_SCOPE" == legacy ]]; then
+            ./gradlew --no-daemon --build-cache :app:testDebugUnitTest --tests 'space.muchogdps.sdk.Legacy*' :app:assembleDebug
+          else
+            ./gradlew --no-daemon --build-cache :app:testDebugUnitTest :app:assembleDebug
+          fi
       - name: Verify integrated APK contents, manifest and signatures
         run: |
           APK=/tmp/armbat/app/build/outputs/apk/debug/app-debug.apk
@@ -88,4 +125,5 @@ jobs:
             SHA256SUMS.txt
             SIGNATURE.txt
             MANIFEST.txt
+            TEST_SCOPE.txt
           if-no-files-found: error
