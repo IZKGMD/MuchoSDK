@@ -64,7 +64,10 @@ final class LegacyFramePatch {
             Method tick=new ImmutableMethod(GUEST_UI,"tick",Collections.emptyList(),"I",
                 0x109,Collections.emptySet(),Collections.emptySet(),null);
             pool.internClass(new ImmutableClassDef(GUEST_UI,0x11,"Ljava/lang/Object;",Collections.emptyList(),
-                null,Collections.emptySet(),Collections.emptyList(),Collections.singletonList(tick)));
+                null,Collections.emptySet(),Collections.emptyList(),Arrays.asList(tick,
+                    new ImmutableMethod(GUEST_UI,"registerMod",Collections.singletonList(
+                        new ImmutableMethodParameter("Ljava/lang/String;",Collections.emptySet(),null)),"I",0x109,Collections.emptySet(),Collections.emptySet(),null),
+                    new ImmutableMethod(GUEST_UI,"tickMods",Collections.emptyList(),"I",0x109,Collections.emptySet(),Collections.emptySet(),null))));
         }
         MemoryDataStore out = new MemoryDataStore();
         pool.writeTo(out);

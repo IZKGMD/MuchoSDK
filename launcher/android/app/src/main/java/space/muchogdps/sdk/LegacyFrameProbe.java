@@ -22,12 +22,16 @@ public final class LegacyFrameProbe {
     private static volatile boolean uiReady;
     private static volatile Runnable uiAction;
     private static int uiFrames;
+    private static java.lang.reflect.Method modTick;
+    private static List<File> modFiles=Collections.emptyList();
+    private static Consumer<String> modLoad;
     public static void bindGuestLoader(ClassLoader loader) { guestLoader=loader; }
     private LegacyFrameProbe() {}
 
     public static List<File> prepare(Context host, String apkPath, List<File> dexFiles, Consumer<String> guestLoad, Supplier<String> nativeLog) {
         pending = null;
         frames.set(0);
+        modTick=null;modFiles=Collections.emptyList();modLoad=null;
         guestLoader=null;uiTick=null;uiAction=null;uiRequested=false;uiAttached=false;uiReady=false;uiFrames=0;
         final LegacyReport session = new LegacyReport(host);
         report = session;
@@ -95,6 +99,10 @@ public final class LegacyFrameProbe {
                 }
                 uiPath=uiFile.getAbsolutePath();
             }else uiPath=null;
+            if(uiRequested){
+                try{modFiles=LegacyMods.stage(host,staging);modLoad=guestLoad;}
+                catch(IOException e){session.record("MOD_STAGE_FAILED",e.toString(),false);}
+            }
             List<File> result = new ArrayList<>(dexFiles);
             result.set(at,patched);
             pending = () -> {
@@ -138,8 +146,22 @@ public final class LegacyFrameProbe {
                 uiTick=bridge.getMethod("tick");
                 uiReady=true;
                 session.record("UI_BRIDGE_READY","Native tick bound; looking for main menu",false);
+                if(!modFiles.isEmpty()){
+                    try{
+                        java.lang.reflect.Method register=bridge.getMethod("registerMod",String.class);
+                        modTick=bridge.getMethod("tickMods");
+                        for(File module:modFiles){
+                            session.record("MOD_LOAD_BEGIN",module.getName(),false);
+                            try{modLoad.accept(module.getAbsolutePath());
+                                int rc=((Integer)register.invoke(null,module.getAbsolutePath())).intValue();
+                                session.record(rc==0?"MOD_LOADED":"MOD_INIT_FAILED",module.getName()+" status "+rc,false);
+                            }catch(Exception|LinkageError e){session.record("MOD_LOAD_FAILED",module.getName()+": "+e,false);}
+                        }
+                    }catch(Exception|LinkageError e){modTick=null;session.record("MOD_BRIDGE_FAILED",e.toString(),false);}
+                }
             }
             ++uiFrames;
+            if(modTick!=null){try{int errors=((Integer)modTick.invoke(null)).intValue();if(errors!=0)session.record("MOD_TICK_FAILED","Disabled failed plugin mask "+errors,false);}catch(Exception|LinkageError e){modTick=null;session.record("MOD_TICK_FAILED",e.toString(),false);}}
             int state=((Integer)uiTick.invoke(null)).intValue();
             if(state==1){uiAttached=true;session.record("NATIVE_MENU_ATTACHED","Cocos2d button added to MenuLayer",true);}
             else if(state==2)session.record("NATIVE_PANEL_OPENED","MuchoSDK panel opened",true);

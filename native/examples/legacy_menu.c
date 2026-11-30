@@ -258,14 +258,14 @@ static int openPanel(void* layer,Size win){
            ||!txt(&l,"Local mods",white,240,202.5f,0.44f,330,0,1)
            ||!txt(&l,empty[workspace],white,240,128,0.36f,300,0,1))return 0;
         if(workspace==0){
-            if(!txt(&l,"ARM32 package loader not available yet.",muted,240,111,0.49f,310,0,0)
+            if(!txt(&l,"Manage ARM32 plugins in the launcher.",muted,240,111,0.49f,310,0,0)
                 ||!control(&l,"Guide",selected,240,87,112,22,guide))return 0;
         }
         if(!iconControl(&l,"GJ_updateBtn_001.png","R",456,32,25,refresh))return 0;
     }else if(workspace==3){
-        if(!txt(&l,"MuchoSDK 0.9.2",white,240,201,0.40f,300,0,1))return 0;
+        if(!txt(&l,"MuchoSDK 0.10.0",white,240,201,0.40f,300,0,1))return 0;
         const char* captions[]={"Runtime","Native UI","Mod loader"};
-        const char* values[]={"ARM32","Active","Preview"};
+        const char* values[]={"ARM32","Active","ABI 1"};
         for(int i=0;i<3;i++){
             float x=65+i*118.0f;
             if(!rect(&l,cardA,x,151,112,35,2)||!txt(&l,values[i],i==1?green:accent,x+56,175,0.44f,100,0,1)
@@ -282,7 +282,7 @@ static int openPanel(void* layer,Size win){
     }else{
         if(!txt(&l,"Legacy mod support",white,240,201,0.44f,302,0,1))return 0;
         const char* titles[]={"Native runtime","Separate ARM32 ABI","Local packages"};
-        const char* desc[]={"Game and native UI are running.","ARM64 mods cannot run in this guest.","ARM32 package import is not available yet."};
+        const char* desc[]={"Game and native UI are running.","ARM64 mods cannot run in this guest.","Import an ARM32 .mucho in the launcher."};
         for(int i=0;i<3;i++){
             float y=145-i*44.0f;
             if(!rect(&l,cardA,65,y,350,38,2)||!txt(&l,titles[i],white,83,y+26,0.37f,314,1,1)

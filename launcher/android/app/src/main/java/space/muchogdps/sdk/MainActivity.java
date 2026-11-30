@@ -25,7 +25,7 @@ public final class MainActivity extends Activity {
     private TextView report;
     private Button pick;
     private String inspectedPackage;
-    private static final int PICK = 1, MOD = 2, PROBE_INPUT=3, PROBE_OUTPUT=4, MOD_NATIVE=5, LEGACY_ARM_INPUT=6;
+    private static final int PICK = 1, MOD = 2, PROBE_INPUT=3, PROBE_OUTPUT=4, MOD_NATIVE=5, LEGACY_ARM_INPUT=6, MOD_ARM32=7;
     private Uri probeInput;
     private boolean preparingProbe=false;
     private LinearLayout layout, content;
@@ -135,6 +135,18 @@ public final class MainActivity extends Activity {
             }
         }catch(IOException e){content.addView(text(e.getMessage(),14,fg,false));}
         content.addView(text("Legacy metadata registry (not executable)",16,accent,true));
+        content.addView(text("GD 1.81 ARM32 plugins",20,fg,true));
+        content.addView(action("Import ARM32 .mucho",v->new AlertDialog.Builder(this).setTitle("Trusted native code only")
+            .setMessage("ARM32 plugins run with host permissions. Only install trusted packages. Disabled by default; restart the legacy game after enabling.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Choose file",(d,w)->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),MOD_ARM32)).show()));
+        try{
+            for(File module:LegacyMods.list(this)){
+                Switch toggle=new Switch(this);toggle.setText(LegacyMods.name(module));toggle.setTextColor(fg);toggle.setChecked(LegacyMods.enabled(module));
+                toggle.setOnCheckedChangeListener((b,on)->{try{LegacyMods.enable(module,on);}catch(IOException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();mods();}});
+                content.addView(toggle);
+                content.addView(action("Remove "+LegacyMods.name(module),v->new AlertDialog.Builder(this).setTitle("Remove ARM32 plugin?").setNegativeButton("Cancel",null).setPositiveButton("Remove",(d,w)->{try{LegacyMods.remove(module);mods();}catch(IOException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}}).show()));
+            }
+        }catch(IOException e){content.addView(text(e.getMessage(),14,fg,false));}
         content.addView(action("Import mod manifest",v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,MOD);}));
         JSONArray items=registry();
         if(items.length()==0)content.addView(text("No mods registered.",16,fg,false));
@@ -185,6 +197,11 @@ public final class MainActivity extends Activity {
             startActivityForResult(out,PROBE_OUTPUT);return;
         }
         if(req==PROBE_OUTPUT){if(probeInput==null){Toast.makeText(this,"Select the source again",Toast.LENGTH_LONG).show();return;}prepareProbe(probeInput,data.getData());return;}
+        if(req==MOD_ARM32){
+            final Uri uri=data.getData();
+            new Thread(()->{String msg;try{msg="Installed (disabled): "+LegacyMods.name(LegacyMods.install(this,uri));}catch(Exception e){msg="Import failed: "+e.getMessage();}
+                final String done=msg;runOnUiThread(()->{if(!isDestroyed()){Toast.makeText(this,done,Toast.LENGTH_LONG).show();if("Mods".equals(selectedTab))mods();}});}).start();return;
+        }
         if(req==MOD_NATIVE){
             Uri uri=data.getData();
             new Thread(()->{String msg;try{msg="Installed (disabled): "+ModernMods.metadata(ModernMods.importUri(this,uri))[0];}catch(Exception e){msg="Import failed: "+e.getMessage();}
