@@ -3,7 +3,7 @@ android {
     namespace 'space.muchogdps.sdk'
     compileSdk 35
     buildToolsVersion '35.0.0'
-    defaultConfig { applicationId 'space.muchogdps.sdk'; minSdk 23; targetSdk 35; versionCode 27; versionName '0.6.6-native-fade' }
+    defaultConfig { applicationId 'space.muchogdps.sdk'; minSdk 23; targetSdk 35; versionCode 28; versionName '0.7.0-mucho-packages' }
     sourceSets { main { assets.srcDirs += '../../../versions'; jniLibs.srcDirs += 'src/main/jniLibs' } }
 }
 
@@ -12,6 +12,7 @@ dependencies {
     implementation 'com.google.guava:guava:27.1-android'
     implementation 'com.android.tools.build:apksig:2.3.0'
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
 }
 android {
     packaging { resources { excludes += ['META-INF/LICENSE*','META-INF/NOTICE*','META-INF/DEPENDENCIES'] } }

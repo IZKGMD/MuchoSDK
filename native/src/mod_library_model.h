@@ -26,11 +26,11 @@ inline std::vector<Mod> select(const std::vector<Mod>& mods,Filter filter,const 
     for(const auto& m:mods){
         if(filter==Filter::Enabled&&!m.enabled)continue;
         if(filter==Filter::Issues&&m.status!="ERROR")continue;
-        if(!key.empty()&&fold(m.name).find(key)==std::string::npos)continue;
+        if(!key.empty()&&fold(m.name+" "+m.title+" "+m.author+" "+m.description).find(key)==std::string::npos)continue;
         out.push_back(m);
     }
     std::sort(out.begin(),out.end(),[descending](const Mod& a,const Mod& b){
-        auto x=fold(a.name),y=fold(b.name);
+        auto x=fold(a.title.empty()?a.name:a.title),y=fold(b.title.empty()?b.name:b.title);
         if(x==y)return descending?a.name>b.name:a.name<b.name;
         return descending?x>y:x<y;
     });

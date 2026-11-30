@@ -6,6 +6,7 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <map>
+#include <fstream>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -38,7 +39,22 @@ std::vector<Mod> mods(){
         std::string n=e->d_name;if(!valid(n)||!regular(path(n)))continue;
         bool enabled=regular(path(n+".enabled"));
         auto it=states.find(n);
-        out.push_back({n,enabled,it==states.end()?(enabled?"NEXT":"OFF"):it->second});
+        Mod m{n,enabled,it==states.end()?(enabled?"NEXT":"OFF"):it->second};
+        auto meta=path(n+".meta");
+        struct stat st{};
+        if(lstat(meta.c_str(),&st)==0&&S_ISREG(st.st_mode)&&st.st_size<=512){
+            std::ifstream in(meta);
+            std::string* fields[]={&m.title,&m.version,&m.author,&m.description};
+            const size_t limits[]={48,24,48,180};
+            bool ok=true;
+            for(size_t i=0;i<4;++i){
+                auto& v=*fields[i];
+                if(!std::getline(in,v)||v.empty()||v.size()>limits[i]||
+                    !std::all_of(v.begin(),v.end(),[](unsigned char c){return c>=32&&c<=126;})){ok=false;break;}
+            }
+            if(!ok){m.title.clear();m.version.clear();m.author.clear();m.description.clear();}
+        }
+        out.push_back(std::move(m));
     }
     closedir(d);
     std::sort(out.begin(),out.end(),[](const Mod& a,const Mod& b){return a.name<b.name;});

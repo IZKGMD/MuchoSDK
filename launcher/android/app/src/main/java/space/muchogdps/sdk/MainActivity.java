@@ -58,7 +58,7 @@ public final class MainActivity extends Activity {
             view.setPadding(dp(20),dp(20)+insets.getSystemWindowInsetTop(),dp(20),dp(12)+insets.getSystemWindowInsetBottom());return insets;
         });
         layout.addView(text("MuchoSDK",28,fg,true));
-        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.6.6 GD LIBRARY",12,accent,true));
+        layout.addView(text("ONE SDK. EVERY VERSION.   •   0.7.0 MUCHO PACKAGES",12,accent,true));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(0,dp(16),0,dp(8));scroll.addView(content);
         layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -108,7 +108,7 @@ public final class MainActivity extends Activity {
         selectedTab="Mods";
         content.removeAllViews();content.addView(text("Local mod library",24,fg,true));
         content.addView(text("Native ARM64 mods run inside GD 2.209. Install trusted code only. Changes apply after closing and relaunching the host.",14,accent,false));
-        content.addView(action("Import ARM64 mod (.so)",v->new AlertDialog.Builder(this).setTitle("Trusted native code only")
+        content.addView(action("Import mod (.mucho / .so)",v->new AlertDialog.Builder(this).setTitle("Trusted native code only")
             .setMessage("A native mod runs with MuchoSDK app permissions and can access its hosted game data. Imported modules are disabled until explicitly enabled.")
             .setNegativeButton("Cancel",null).setPositiveButton("Choose file",(d,w)->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),MOD_NATIVE)).show()));
         content.addView(action("Install bundled demo mod",v->{try{ModernMods.demo(this);mods();}catch(IOException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}}));
@@ -116,10 +116,11 @@ public final class MainActivity extends Activity {
             File[] nativeMods=ModernMods.list(this);
             if(nativeMods.length==0)content.addView(text("No native mods installed.",14,fg,false));
             for(File f:nativeMods){
-                Switch toggle=new Switch(this);toggle.setText(f.getName());toggle.setTextColor(fg);toggle.setChecked(ModernMods.enabled(f));
+                Switch toggle=new Switch(this);String[] meta=ModernMods.metadata(f);toggle.setText(meta[0]+(meta[1].isEmpty()?"":"  v"+meta[1]));toggle.setTextColor(fg);toggle.setChecked(ModernMods.enabled(f));
                 toggle.setOnCheckedChangeListener((b,checked)->{try{ModernMods.setEnabled(f,checked);}catch(IOException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();mods();}});
                 content.addView(toggle);
-                content.addView(action("Remove "+f.getName(),v->new AlertDialog.Builder(this).setTitle("Remove mod?").setMessage("Applies on next hosted launch.").setNegativeButton("Cancel",null).setPositiveButton("Remove",(d,w)->{try{ModernMods.remove(f);mods();}catch(IOException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}}).show()));
+                if(!meta[2].isEmpty())content.addView(text("By "+meta[2]+" · "+meta[3],13,fg,false));
+                content.addView(action("Remove "+meta[0],v->new AlertDialog.Builder(this).setTitle("Remove mod?").setMessage("Applies on next hosted launch.").setNegativeButton("Cancel",null).setPositiveButton("Remove",(d,w)->{try{ModernMods.remove(f);mods();}catch(IOException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}}).show()));
             }
         }catch(IOException e){content.addView(text(e.getMessage(),14,fg,false));}
         content.addView(text("Legacy metadata registry (not executable)",16,accent,true));
@@ -174,7 +175,7 @@ public final class MainActivity extends Activity {
         if(req==PROBE_OUTPUT){if(probeInput==null){Toast.makeText(this,"Select the source again",Toast.LENGTH_LONG).show();return;}prepareProbe(probeInput,data.getData());return;}
         if(req==MOD_NATIVE){
             Uri uri=data.getData();
-            new Thread(()->{String msg;try{msg="Installed (disabled): "+ModernMods.importUri(this,uri).getName();}catch(Exception e){msg="Import failed: "+e.getMessage();}
+            new Thread(()->{String msg;try{msg="Installed (disabled): "+ModernMods.metadata(ModernMods.importUri(this,uri))[0];}catch(Exception e){msg="Import failed: "+e.getMessage();}
                 final String resultText=msg;runOnUiThread(()->{if(!isDestroyed()){Toast.makeText(this,resultText,Toast.LENGTH_LONG).show();if("Mods".equals(selectedTab))mods();}});}).start();return;
         }
         if(req==MOD){importMod(data.getData());return;}

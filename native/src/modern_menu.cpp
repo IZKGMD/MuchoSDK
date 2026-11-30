@@ -525,10 +525,10 @@ bool openStyledManager(void* layer,Size win){
         for(size_t i=0;i<pageSize&&page*pageSize+i<visibleMods.size();++i){
             const auto& m=visibleMods[page*pageSize+i];
             float y=rowY(i);
-            std::string name=m.name.substr(0,m.name.size()-3);
+            std::string name=m.title.empty()?m.name.substr(0,m.name.size()-3):m.title+" v"+m.version;
             if(!R(i%2?cardB:cardA,innerX+4,y,innerW-8,rowH-1,1)
                ||!L(name,white,0.40f,innerX+35,y+17,220,true,true)
-               ||!L(runtimeState(m),runtimeColor(m),0.43f,innerX+35,y+7,218,true)
+               ||!L((m.author.empty()?"":m.author+" / ")+runtimeState(m),runtimeColor(m),0.43f,innerX+35,y+7,218,true)
                ||!B("View",inactive,white,388,y+rowH/2,49,20,0.32f,detailSlots[i])
                ||!(A(m.enabled?"GJ_checkOn_001.png":"GJ_checkOff_001.png",347,y+rowH/2,18,slots[i])
                     ||B(m.enabled?"On":"Off",m.enabled?selected:inactive,white,347,y+rowH/2,28,20,0.32f,slots[i])))return false;
@@ -557,7 +557,7 @@ bool openStyledManager(void* layer,Size win){
         api.add(panel,input,2,0);
         searchField=input;
     }else if(workspace==Workspace::Runtime){
-        if(!L("MuchoSDK 0.6.6",white,0.40f,240,pageTitleY,300,false,true))return false;
+        if(!L("MuchoSDK 0.7.0",white,0.40f,240,pageTitleY,300,false,true))return false;
         const char* captions[]={"Running","Enabled","Errors"};
         const std::string nums[]={std::to_string(activeCount),std::to_string(enabledCount),std::to_string(errorCount)};
         for(int i=0;i<3;i++){
@@ -578,7 +578,7 @@ bool openStyledManager(void* layer,Size win){
     }else if(workspace==Workspace::Guide){
         if(!L("Install local mods",white,0.44f,240,pageTitleY,302,false,true))return false;
         const char* titles[]={"Open the launcher","Import a module","Enable and restart"};
-        const char* desc[]={"Select Mods in the MuchoSDK app.","Choose a trusted ARM64 .so or bundled demo.","Enable it here and restart the hosted game."};
+        const char* desc[]={"Select Mods in the MuchoSDK app.","Choose a trusted .mucho or ARM64 .so.","Enable it here and restart the hosted game."};
         for(int i=0;i<3;i++){
             float y=guideY(i);
             if(!R(cardA,innerX+pagePad,y,innerW-2*pagePad,guideH,1)
@@ -594,14 +594,14 @@ bool openStyledManager(void* layer,Size win){
             if(!L("Module no longer installed",white,0.63f,240,128,304,false,true))return false;
         }else{
             const auto& m=*it;
-            if(!L(m.name,white,0.44f,240,167,300,false,true)
+            if(!L(m.title.empty()?m.name:m.title+" v"+m.version,white,0.44f,240,167,300,false,true)
                ||!R(cardA,innerX+4,63,innerW-8,84,1)
                ||!L("Runtime",muted,0.47f,innerX+15,129,102,true)
                ||!L(runtimeState(m),runtimeColor(m),0.50f,innerX+120,129,178,true)
                ||!L("Requested",muted,0.47f,innerX+15,105,102,true)
                ||!L(m.enabled?"Enabled":"Disabled",white,0.50f,innerX+120,105,178,true)
-               ||!L("ABI",muted,0.47f,innerX+15,81,102,true)
-               ||!L("ARM64 / Mucho ABI v1",white,0.50f,innerX+120,81,178,true)
+               ||!L(m.author.empty()?"ABI":"Author",muted,0.47f,innerX+15,81,102,true)
+               ||!L(m.author.empty()?"ARM64 / Mucho ABI v1":m.author,white,0.50f,innerX+120,81,178,true)
                ||!B(m.enabled?"Disable":"Enable",selected,white,240,footerY+footerH/2,110,footerH-2,0.32f,detailToggle))return false;
         }
     }
@@ -716,7 +716,7 @@ void opened(void*,void*){
     if(managerReady){request=Request::Open;page=0;filter=Filter::All;workspace=Workspace::Library;selectedModule.clear();query.clear();return;}
 
     log("NATIVE_MENU_CLICKED");
-    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Independent ARM64 host\nNative Cocos2d interface\nGD 2.209 | Preview 0.6.6\nManager symbols unavailable"),"Close",nullptr);
+    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Independent ARM64 host\nNative Cocos2d interface\nGD 2.209 | Preview 0.7.0\nManager symbols unavailable"),"Close",nullptr);
     if(popup){api.show(popup);log("NATIVE_MENU_OPENED");}
 }
 

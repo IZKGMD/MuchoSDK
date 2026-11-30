@@ -6,6 +6,7 @@ import android.provider.OpenableColumns;
 import java.io.*;
 import java.nio.*;
 import java.util.*;
+import java.nio.charset.StandardCharsets;
 
 final class ModernMods {
     static File directory(Context c)throws IOException{
@@ -28,6 +29,7 @@ final class ModernMods {
     }
     static void remove(File f)throws IOException{
         setEnabled(f,false);if(!f.delete())throw new IOException("Cannot remove");
+        new File(f.getPath()+".meta").delete();
     }
     static void validate(File file)throws IOException{
         try(RandomAccessFile r=new RandomAccessFile(file,"r")){
@@ -62,13 +64,45 @@ final class ModernMods {
             return dst;
         }finally{tmp.delete();}
     }
+    static String[] metadata(File f){
+        File meta=new File(f.getPath()+".meta");
+        if(meta.length()>512||!meta.isFile())return new String[]{f.getName(),"","",""};
+        try(BufferedReader r=new BufferedReader(new InputStreamReader(new FileInputStream(meta),StandardCharsets.UTF_8))){
+            String[] fields=new String[4];
+            for(int i=0;i<4;i++){fields[i]=r.readLine();if(fields[i]==null)return new String[]{f.getName(),"","",""};}
+            return fields;
+        }catch(IOException e){return new String[]{f.getName(),"","",""};}
+    }
+    static synchronized File installPackage(Context c,InputStream input)throws IOException{
+        if(list(c).length>=64)throw new IOException("Maximum 64 mods");
+        File dir=directory(c),archive=File.createTempFile(".package-",".tmp",dir),lib=null,meta=null;
+        File dst=null,dstMeta=null;boolean metaMoved=false,installed=false;
+        try{
+            lib=File.createTempFile(".module-",".tmp",dir);meta=File.createTempFile(".metadata-",".tmp",dir);
+            try(OutputStream out=new FileOutputStream(archive)){MuchoPackage.copy(input,out,MuchoPackage.MAX_ARCHIVE);}
+            MuchoPackage p=MuchoPackage.unpack(archive,lib);
+            dst=new File(dir,p.fileName());dstMeta=new File(dst.getPath()+".meta");
+            if(dst.exists()||dstMeta.exists()||new File(dst.getPath()+".enabled").exists())throw new IOException("Module ID already installed; remove it first");
+            try(OutputStream out=new FileOutputStream(meta)){out.write(p.metadata().getBytes(StandardCharsets.UTF_8));}
+            if(!lib.setReadOnly()||!meta.setReadOnly())throw new IOException("Cannot protect module files");
+            if(!meta.renameTo(dstMeta))throw new IOException("Cannot install metadata");
+            metaMoved=true;
+            if(!lib.renameTo(dst))throw new IOException("Cannot install module");
+            installed=true;return dst;
+        }finally{
+            archive.delete();if(lib!=null)lib.delete();if(meta!=null)meta.delete();
+            if(metaMoved&&!installed&&dstMeta!=null)dstMeta.delete();
+        }
+    }
     static File importUri(Context c,Uri uri)throws IOException{
         String name=null;
         try(Cursor cursor=c.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
             if(cursor!=null&&cursor.moveToFirst())name=cursor.getString(0);
         }
         try(InputStream in=c.getContentResolver().openInputStream(uri)){
-            if(in==null)throw new IOException("Cannot open mod");return install(c,name,in);
+            if(in==null)throw new IOException("Cannot open mod");
+            if(name!=null&&name.toLowerCase(Locale.ROOT).endsWith(".mucho"))return installPackage(c,in);
+            return install(c,name,in);
         }
     }
     static void demo(Context c)throws IOException{
