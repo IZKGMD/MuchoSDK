@@ -1,0 +1,29 @@
+name: Publish integrated ARM32 preview 0.8.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-0.8.0.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Require successful integrated build
+        run: gh run watch 46341437403 --exit-status --interval 10
+      - name: Download and verify integrated artifact
+        run: |
+          gh run download 46341437403 --name MuchoSDK-Integrated-ARM32 --dir dist
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          test -s SIGNATURE.txt
+          test -s MANIFEST.txt
+      - name: Publish preview
+        run: |
+          gh release create v0.8.0-integrated-arm32 dist/MuchoSDK-0.8.0-integrated-arm32.apk dist/SHA256SUMS.txt dist/SIGNATURE.txt dist/MANIFEST.txt --target "$GITHUB_SHA" --title "MuchoSDK 0.8.0 Integrated ARM32 Preview" --notes "Source e5df4f25796253eb1d870f3010f22ab14590ffbf. Combines MuchoSDK modern host with pinned Armbat 0.1.5 runtime in one APK. Android 12+ ARM64. Physical-device guest execution unverified. Separate legacy save directory. Preview signing key may differ. No in-game ARM32 mod loader yet." --prerelease
