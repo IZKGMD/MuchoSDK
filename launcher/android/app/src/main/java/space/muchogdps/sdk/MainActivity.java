@@ -25,7 +25,9 @@ public final class MainActivity extends Activity {
     private TextView report;
     private Button pick;
     private String inspectedPackage;
-    private static final int PICK = 1, MOD = 2, PROBE_INPUT=3, PROBE_OUTPUT=4, MOD_NATIVE=5, LEGACY_ARM_INPUT=6, MOD_ARM32=7;
+    private static final int PICK = 1, MOD = 2, PROBE_INPUT=3, PROBE_OUTPUT=4, MOD_NATIVE=5, LEGACY_ARM_INPUT=6, MOD_ARM32=7, LOCAL_NG_AUDIO=8;
+    private int pendingNgId;
+    private android.media.MediaPlayer ngPreview;
     private Uri probeInput;
     private boolean preparingProbe=false;
     private LinearLayout layout, content;
@@ -53,6 +55,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        if(state!=null)pendingNgId=state.getInt("pending_ng_id",0);
         debug=new LaunchDebug(this);
         lastReport=getPreferences(MODE_PRIVATE).getString("last_apk_report","No APK inspected.");
         debug.log("LAUNCHER_START", "pid="+android.os.Process.myPid()+" | "+NativeBridge.status());
@@ -136,6 +139,7 @@ public final class MainActivity extends Activity {
         }catch(IOException e){content.addView(text(e.getMessage(),14,fg,false));}
         content.addView(text("Legacy metadata registry (not executable)",16,accent,true));
         content.addView(text("GD 1.81 ARM32 plugins",20,fg,true));
+        content.addView(action("Newgrounds local audio",v->localNgDialog()));
         content.addView(action("Configure music API",v->{
             EditText url=new EditText(this);url.setSingleLine(true);url.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
             url.setHint(LegacySongApi.DEFAULT_ENDPOINT);url.setText(LegacySongApi.get(this));
@@ -184,6 +188,53 @@ public final class MainActivity extends Activity {
             View spacer=new View(this);content.addView(spacer,new LinearLayout.LayoutParams(1,dp(8)));
         }
     }
+    private void stopNgPreview(){
+        if(ngPreview!=null){ngPreview.release();ngPreview=null;}
+    }
+    @Override protected void onStop(){stopNgPreview();super.onStop();}
+    @Override protected void onSaveInstanceState(Bundle state){
+        state.putInt("pending_ng_id",pendingNgId);super.onSaveInstanceState(state);
+    }
+    private void localNgDialog(){
+        EditText input=new EditText(this);input.setSingleLine(true);input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        input.setHint("Newgrounds ID");
+        new AlertDialog.Builder(this).setTitle("Newgrounds local audio")
+            .setMessage("Open the original song page, or select an MP3 you are permitted to use. Local audio stays on this device. Game playback is not connected yet.")
+            .setView(input).setNegativeButton("Cancel",null)
+            .setPositiveButton("Continue",(d,w)->{
+                try{localNgActions(LegacyLocalAudio.id(input.getText().toString()));}
+                catch(IOException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}
+            }).show();
+    }
+    private void localNgActions(int id)throws IOException{
+        File f=LegacyLocalAudio.file(this,id);
+        String[] choices=f.isFile()?new String[]{"Open official page","Import permitted MP3","Preview cached MP3","Delete cached MP3"}:
+            new String[]{"Open official page","Import permitted MP3"};
+        new AlertDialog.Builder(this).setTitle("NG "+id+(f.isFile()?" • cached":" • not cached")).setItems(choices,(d,w)->{
+            try{
+                if(w==0)startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(LegacyLocalAudio.page(id))));
+                else if(w==1){
+                    pendingNgId=id;
+                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/mpeg").addCategory(Intent.CATEGORY_OPENABLE),LOCAL_NG_AUDIO);
+                }else if(w==2){
+                    stopNgPreview();
+                    android.media.MediaPlayer mp=new android.media.MediaPlayer();ngPreview=mp;
+                    try{
+                        mp.setDataSource(f.getAbsolutePath());
+                        mp.setOnPreparedListener(x->{if(ngPreview==x)x.start();});
+                        mp.setOnCompletionListener(x->{if(ngPreview==x)stopNgPreview();});
+                        mp.setOnErrorListener((x,what,extra)->{if(ngPreview==x)stopNgPreview();Toast.makeText(this,"Audio preview failed",Toast.LENGTH_LONG).show();return true;});
+                        mp.prepareAsync();
+                        new AlertDialog.Builder(this).setTitle("Preview NG "+id).setMessage("Local preview only")
+                            .setPositiveButton("Stop",(a,b)->stopNgPreview()).setOnDismissListener(a->stopNgPreview()).show();
+                    }catch(Exception e){stopNgPreview();throw e;}
+                }else if(w==3){
+                    stopNgPreview();if(!f.delete())throw new IOException("Could not remove cache file");
+                    Toast.makeText(this,"Removed",Toast.LENGTH_SHORT).show();
+                }
+            }catch(Exception e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}
+        }).setNegativeButton("Close",null).show();
+    }
     private void importMod(Uri uri){
         new Thread(()->{
             String error=null; JSONObject manifest=null;
@@ -210,6 +261,17 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int req,int result,Intent data) {
         super.onActivityResult(req,result,data);
+        if(req==LOCAL_NG_AUDIO){
+            final int id=pendingNgId;pendingNgId=0;
+            if(result!=RESULT_OK||data==null||data.getData()==null||id<=0)return;
+            final Uri uri=data.getData();
+            new Thread(()->{
+                String msg;
+                try{LegacyLocalAudio.store(getApplicationContext(),id,uri);msg="Cached locally: NG "+id;}
+                catch(Exception e){msg="Import failed: "+e.getMessage();}
+                final String done=msg;runOnUiThread(()->{if(!isDestroyed())Toast.makeText(this,done,Toast.LENGTH_LONG).show();});
+            },"mucho-ng-local-import").start();return;
+        }
         if(result!=RESULT_OK||data==null||data.getData()==null)return;
         if(req==LEGACY_ARM_INPUT){inspectLegacyArm(data.getData());return;}
         if(req==PROBE_INPUT){
