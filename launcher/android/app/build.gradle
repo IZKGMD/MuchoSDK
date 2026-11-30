@@ -3,7 +3,7 @@ android {
     namespace 'space.muchogdps.sdk'
     compileSdk 35
     buildToolsVersion '35.0.0'
-    defaultConfig { applicationId 'space.muchogdps.sdk'; minSdk 23; targetSdk 35; versionCode 24; versionName '0.6.3-refined-library' }
+    defaultConfig { applicationId 'space.muchogdps.sdk'; minSdk 23; targetSdk 35; versionCode 25; versionName '0.6.4-clean-library' }
     sourceSets { main { assets.srcDirs += '../../../versions'; jniLibs.srcDirs += 'src/main/jniLibs' } }
 }
 

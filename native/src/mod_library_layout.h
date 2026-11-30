@@ -15,6 +15,13 @@ constexpr float toolW=28,toolH=19,toolGap=4,toolY=toolbarY+toolbarH/2;
 constexpr float toolX(std::size_t i){return innerX+innerW-4-toolW/2-(2-i)*(toolW+toolGap);}
 constexpr float searchW=innerW-8-3*toolW-3*toolGap;
 constexpr float searchX=innerX+4+searchW/2;
+constexpr float compactSearchW(std::size_t n){return innerW-8-n*(toolW+toolGap);}
+constexpr float compactSearchX(std::size_t n){return innerX+4+compactSearchW(n)/2;}
+constexpr float compactToolX(std::size_t n,std::size_t i){return innerX+innerW-4-toolW/2-(n-1-i)*(toolW+toolGap);}
+static_assert(compactSearchW(0)==innerW-8,"Empty toolbar fills width");
+static_assert(compactSearchX(1)+compactSearchW(1)/2<compactToolX(1,0)-toolW/2,"One tool fits");
+static_assert(compactSearchX(2)+compactSearchW(2)/2<compactToolX(2,0)-toolW/2,"Two tools fit");
+static_assert(compactToolX(2,1)+toolW/2==innerX+innerW-4,"Right inset matches");
 constexpr float rowH=25,rowStep=27,firstRow=157;
 constexpr float rowY(std::size_t i){return firstRow-rowStep*static_cast<float>(i);}
 // Shared inner page rectangle; all non-library pages have a heading band.

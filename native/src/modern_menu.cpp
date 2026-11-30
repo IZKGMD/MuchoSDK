@@ -197,7 +197,10 @@ void closeManager(void* layer){
     }
     disabledMenus.clear();managerOwner=nullptr;
 }
-void closeClick(void*,void*){request=Request::Close;}
+void closeClick(void*,void*){
+    if(workspace==Workspace::Guide||workspace==Workspace::Detail||workspace==Workspace::Search){workspace=Workspace::Library;request=Request::Refresh;}
+    else request=Request::Close;
+}
 void prevClick(void*,void*){if(page>0)--page;request=Request::Refresh;}
 void nextClick(void*,void*){if((page+1)*pageSize<visibleMods.size())++page;request=Request::Refresh;}
 template<size_t I> void toggleClick(void*,void*){
@@ -349,7 +352,6 @@ void applySearch(void*,void*){
     page=0;workspace=Workspace::Library;request=Request::Refresh;
 }
 void clearSearch(void*,void*){query.clear();page=0;workspace=Workspace::Library;request=Request::Refresh;}
-void cycleFilter(void*,void*){filter=filter==Filter::All?Filter::Enabled:filter==Filter::Enabled?Filter::Issues:Filter::All;page=0;request=Request::Refresh;}
 void importHelp(void*,void*){guideClick(nullptr,nullptr);}
 template<size_t I> void detailsClick(void*,void*){
     size_t idx=page*pageSize+I;
@@ -466,9 +468,7 @@ bool openStyledManager(void* layer,Size win){
     // All painted surfaces are locally loaded stock nine-slice textures.
     if(!R(frame,frameX,frameY,frameW,frameH,0,true)
        ||!R(listBG,innerX,innerY,innerW,workspace==Workspace::Library?innerH:pageContentH,1)
-       ||!R(cardA,innerX,footerY,innerW,footerH,1)
-       ||!L("MuchoSDK",white,0.44f,240,258,220,false,true)
-       ||!L("0.6.3 / ARM64",muted,0.35f,436,258,77))return false;
+       ||!L("MuchoSDK",white,0.44f,240,258,220,false,true))return false;
     if(!(A("GJ_arrow_03_001.png",sideLeft,tabY,24,closeClick)||C("GJ_arrow_03_001.png","<",sideLeft,tabY,24,closeClick)))return false;
     const bool library=workspace==Workspace::Library||workspace==Workspace::Search||workspace==Workspace::Detail;
     auto tab=[&](const std::string& title,const char* icon,bool current,float x,Click cb){
@@ -478,26 +478,33 @@ bool openStyledManager(void* layer,Size win){
        ||!tab("Enabled","GJ_checkOn_001.png",library&&filter==Filter::Enabled,tabX(1),enabledClick)
        ||!tab("Issues","GJ_infoIcon_001.png",library&&filter==Filter::Issues,tabX(2),issuesClick)
        ||!tab("Runtime","GJ_optionsBtn_001.png",workspace==Workspace::Runtime,tabX(3),runtimeClick))return false;
-    if(!(A("GJ_importBtn_001.png",sideLeft,sideY(2),sideSize,importHelp)||C("GJ_downloadsIcon_001.png","+",sideLeft,sideY(2),sideSize,importHelp))
-       ||!(A("GJ_infoBtn_001.png",sideLeft,sideY(1),sideSize,guideClick)||C("GJ_infoIcon_001.png","?",sideLeft,sideY(1),sideSize,guideClick))
-       ||!A("GJ_optionsBtn_001.png",sideLeft,sideY(0),sideSize,runtimeClick)
-       ||!A("GJ_updateBtn_001.png",sideRight,sideY(0),sideSize,reloadClick))return false;
+    // Help and refresh are useful on the library, not on every subpage.
+    // Empty library already has a contextual install guide button.
+    if(workspace==Workspace::Library){
+        if(!all.empty()&&!(A("GJ_infoBtn_001.png",sideLeft,sideY(0),sideSize,guideClick)||C("GJ_infoIcon_001.png","?",sideLeft,sideY(0),sideSize,guideClick)))return false;
+        if(!A("GJ_updateBtn_001.png",sideRight,sideY(0),sideSize,reloadClick))return false;
+    }
     if(workspace==Workspace::Library){
         if(!R(cardB,innerX,toolbarY,innerW,toolbarH,1))return false;
+        const bool canSort=visibleMods.size()>1,canClear=!query.empty();
+        const std::size_t tools=static_cast<std::size_t>(canSort)+static_cast<std::size_t>(canClear);
+        const float sw=compactSearchW(tools),sx=compactSearchX(tools);
         if(searchReady){
-            if(!B(query.empty()?"Search mods":query,inactive,white,searchX,toolY,searchW,toolH,0.30f,searchClick))return false;
-        }else if(!L(std::to_string(visibleMods.size())+" modules",white,0.44f,innerX+9,toolY,searchW-12,true))return false;
-        auto tool=[&](const char* icon,const char* fallback,size_t i,Click cb){
-            return toolbarAction(menu,layer,icon,fallback,ox+toolX(i)*u,oy+toolY*u,u,cb);
+            if(!B(query.empty()?"Search mods":query,inactive,white,sx,toolY,sw,toolH,0.30f,searchClick))return false;
+        }else if(!L("Local mods",white,0.44f,innerX+9,toolY,sw-12,true))return false;
+        std::size_t i=0;
+        auto tool=[&](const char* icon,const char* fallback,Click cb){
+            return toolbarAction(menu,layer,icon,fallback,ox+compactToolX(tools,i++)*u,oy+toolY*u,u,cb);
         };
-        if(!tool("GJ_sortIcon_001.png",descending?"Z-A":"A-Z",0,sortClick)
-           ||!tool("GJ_filterIcon_001.png","Filter",1,cycleFilter)
-           ||!tool("GJ_deleteIcon_001.png","X",2,clearSearch))return false;
+        if(canSort&&!tool("GJ_sortIcon_001.png",descending?"Z-A":"A-Z",sortClick))return false;
+        if(canClear&&!tool("GJ_deleteIcon_001.png","X",clearSearch))return false;
         if(visibleMods.empty()){
-            if(!I("GJ_downloadsIcon_001.png",240,147,21))L("M",accent,0.40f,240,147,22,false,true);
-            if(!L(!query.empty()?"No matching mods":filter==Filter::All?"Your library is empty":filter==Filter::Enabled?"No enabled mods":"No issues found",white,0.36f,240,123,300,false,true)
-               ||!L(!query.empty()?"Try another name or clear the search.":filter==Filter::All?"Import a local module in the launcher.":"Choose Installed to view your library.",muted,0.49f,240,106,310)
-               ||!B(!query.empty()?"Clear search":filter==Filter::All?"Install guide":"Show all",selected,white,240,80,112,22,0.32f,!query.empty()?clearSearch:filter==Filter::All?importHelp:allClick))return false;
+            const bool emptyLibrary=all.empty()&&filter==Filter::All&&query.empty();
+            if(!L(!query.empty()?"No matching mods":filter==Filter::All?"No mods installed":filter==Filter::Enabled?"No enabled mods":"No issues found",white,0.36f,240,emptyLibrary?128:116,300,false,true))return false;
+            if(emptyLibrary){
+                if(!L("Import a module from the launcher.",muted,0.49f,240,111,310)
+                   ||!B("Install guide",selected,white,240,87,112,22,0.32f,importHelp))return false;
+            }
         }
         for(size_t i=0;i<pageSize&&page*pageSize+i<visibleMods.size();++i){
             const auto& m=visibleMods[page*pageSize+i];
@@ -513,7 +520,10 @@ bool openStyledManager(void* layer,Size win){
                &&!L("M",accent,0.44f,innerX+15,y+rowH/2,18,false,true))return false;
         }
         size_t pages=std::max<size_t>(1,(visibleMods.size()+pageSize-1)/pageSize);
-        if(!L(std::to_string(visibleMods.size())+" mods / "+std::to_string(activeCount)+" active",muted,0.42f,innerX+10,footerY+footerH/2,164,true))return false;
+        if(!visibleMods.empty()){
+            if(!R(cardA,innerX,footerY,innerW,footerH,1)
+               ||!L(std::to_string(visibleMods.size())+" mods",muted,0.42f,innerX+10,footerY+footerH/2,164,true))return false;
+        }
         if(pages>1){
             if(!B("<",inactive,white,309,footerY+footerH/2,26,17,0.33f,prevClick)
                ||!L(std::to_string(page+1)+" / "+std::to_string(pages),white,0.42f,351,footerY+footerH/2,55)
@@ -522,10 +532,8 @@ bool openStyledManager(void* layer,Size win){
     }else if(workspace==Workspace::Search){
         if(!searchReady)return false;
         if(!L("Search local mods",white,0.44f,240,pageTitleY,300,false,true)
-           ||!L("Search by module name",muted,0.48f,240,179,280)
            ||!R(cardA,innerX+18,106,innerW-36,39,1)
-           ||!B("Apply",selected,white,291,footerY+footerH/2,90,footerH-2,0.32f,applySearch)
-           ||!B("Cancel",inactive,white,189,footerY+footerH/2,90,footerH-2,0.32f,libraryClick))return false;
+           ||!B("Apply",selected,white,240,footerY+footerH/2,90,footerH-2,0.32f,applySearch))return false;
         auto* input=api.textInput(250*u,30*u,"Search Mods","Thonburi",24,"bigFont.fnt");
         if(!input){searchReady=false;workspace=Workspace::Library;return false;}
         api.position(input,ox+240*u,oy+125*u);
@@ -533,7 +541,7 @@ bool openStyledManager(void* layer,Size win){
         api.add(panel,input,2,0);
         searchField=input;
     }else if(workspace==Workspace::Runtime){
-        if(!L("Runtime",white,0.44f,240,pageTitleY,300,false,true))return false;
+        if(!L("MuchoSDK 0.6.4",white,0.40f,240,pageTitleY,300,false,true))return false;
         const char* captions[]={"Running","Enabled","Errors"};
         const std::string nums[]={std::to_string(activeCount),std::to_string(enabledCount),std::to_string(errorCount)};
         for(int i=0;i<3;i++){
@@ -550,7 +558,7 @@ bool openStyledManager(void* layer,Size win){
                ||!L(keys[i],muted,0.48f,innerX+pagePad+8,y+infoH/2,110,true)
                ||!L(values[i],i==3&&(pending||restartNeeded)?amber:white,0.49f,innerX+pagePad+120,y+infoH/2,innerW-2*pagePad-130,true))return false;
         }
-        if(!B("View issues",selected,white,240,footerY+footerH/2,100,footerH-2,0.32f,issuesClick))return false;
+        // Issues is already a top-level tab.
     }else if(workspace==Workspace::Guide){
         if(!L("Install local mods",white,0.44f,240,pageTitleY,302,false,true))return false;
         const char* titles[]={"Open the launcher","Import a module","Enable and restart"};
@@ -562,10 +570,10 @@ bool openStyledManager(void* layer,Size win){
                ||!L(titles[i],white,0.37f,innerX+pagePad+35,y+guideH-11,innerW-2*pagePad-45,true,true)
                ||!L(desc[i],muted,0.46f,innerX+pagePad+35,y+10,innerW-2*pagePad-45,true))return false;
         }
-        if(!B("Back to mods",selected,white,240,footerY+footerH/2,112,footerH-2,0.32f,libraryClick))return false;
+        // The top back arrow returns to the library.
     }else{
         auto it=std::find_if(all.begin(),all.end(),[](const mucho::Mod& m){return m.name==selectedModule;});
-        if(!B("< Mods",inactive,white,innerX+43,pageTitleY,69,17,0.30f,libraryClick))return false;
+        if(!L("Module details",white,0.40f,240,pageTitleY,300,false,true))return false;
         if(it==all.end()){
             if(!L("Module no longer installed",white,0.63f,240,128,304,false,true))return false;
         }else{
@@ -603,7 +611,7 @@ void opened(void*,void*){
     if(managerReady){request=Request::Open;page=0;filter=Filter::All;workspace=Workspace::Library;selectedModule.clear();query.clear();return;}
 
     log("NATIVE_MENU_CLICKED");
-    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Independent ARM64 host\nNative Cocos2d interface\nGD 2.209 | Preview 0.6.3\nManager symbols unavailable"),"Close",nullptr);
+    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Independent ARM64 host\nNative Cocos2d interface\nGD 2.209 | Preview 0.6.4\nManager symbols unavailable"),"Close",nullptr);
     if(popup){api.show(popup);log("NATIVE_MENU_OPENED");}
 }
 

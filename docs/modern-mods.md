@@ -33,3 +33,6 @@ Fixes the physical 0.6.1 screenshot: removes the block-pattern background in fav
 
 ## 0.6.3 consistent page layout
 Physical 0.6.2 screenshots exposed overlapping borders and headings on secondary pages. Original neutral square02b_small / square02b_001 surfaces replace thick black-edged nine-slices; GJ_square07 is a transparent stock outer rim. Cap dimensions are scaled before sizing low panels. Darker original gradient. Shared content region, title baseline, footer and evenly distributed runtime metrics; all Guide and Runtime rows are covered by compile-time layout checks. No generated art or Geode runtime. Device visual verification still required; previous debug private signing key unavailable.
+
+## 0.6.4 declutter
+Preserve the approved 0.6.3 skin and layout. Remove redundant side import and runtime actions, duplicate filter button (top tabs already filter), decorative empty-state glyph, duplicate back/cancel buttons, redundant Runtime issues action and empty footer. Contextual sort and clear tools appear only when useful, search width adapts with compile-time spacing checks. Version moved to Runtime, back arrow returns from secondary pages. Keep all local module functions. Device rendering and upgrade signing compatibility remain unverified.
