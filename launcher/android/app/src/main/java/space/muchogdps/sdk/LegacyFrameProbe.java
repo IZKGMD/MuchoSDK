@@ -52,14 +52,14 @@ public final class LegacyFrameProbe {
             // Do not edit upstream cache or APK. Mark DEX read-only before writing.
             File root = new File(host.getCodeCacheDir(),"mucho-legacy-probe");
             if (!root.isDirectory() && !root.mkdirs() && !root.isDirectory()) throw new IOException("Cache unavailable");
-            File session = new File(root, UUID.randomUUID().toString());
-            if (!session.mkdir()) throw new IOException("Cannot create session");
-            patched = new File(session,"classes.dex");
+            File staging = new File(root, UUID.randomUUID().toString());
+            if (!staging.mkdir()) throw new IOException("Cannot create session");
+            patched = new File(staging,"classes.dex");
             try (FileOutputStream out = new FileOutputStream(patched)) {
                 if (!patched.setReadOnly()) throw new IOException("Cannot mark DEX read-only");
                 out.write(data); out.getFD().sync();
             }
-            module = new File(session,"libmucho_legacy_smoke.so");
+            module = new File(staging,"libmucho_legacy_smoke.so");
             try (InputStream in = host.getAssets().open("legacy-probe/libmucho_legacy_smoke.so");
                  FileOutputStream out = new FileOutputStream(module)) {
                 if (!module.setReadOnly()) throw new IOException("Cannot mark probe read-only");
