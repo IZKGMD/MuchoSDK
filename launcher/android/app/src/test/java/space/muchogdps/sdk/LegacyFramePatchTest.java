@@ -23,6 +23,18 @@ public class LegacyFramePatchTest {
         assertEquals(Opcode.RETURN_VOID,ins.next().getOpcode());
         assertFalse(ins.hasNext());
     }
+    @Test public void addsGuestNativeBridgeOnlyForUi() throws Exception {
+        byte[] out=LegacyFramePatch.patch(new ByteArrayInputStream(DexPatchTest.fixture(DexPatch.RENDERER,true)),true);
+        DexBackedDexFile dex=DexBackedDexFile.fromInputStream(DexPatch.OPS,new ByteArrayInputStream(out));
+        assertEquals(2,dex.getClasses().size());
+        boolean found=false;
+        for(ClassDef c:dex.getClasses())if(LegacyFramePatch.GUEST_UI.equals(c.getType())){
+            Method m=c.getMethods().iterator().next();
+            assertEquals("tick",m.getName());assertEquals("I",m.getReturnType());
+            assertEquals(0x109,m.getAccessFlags());assertNull(m.getImplementation());found=true;
+        }
+        assertTrue(found);
+    }
     @Test(expected=IOException.class) public void rejectsUnknownRenderer() throws Exception {
         LegacyFramePatch.patch(new ByteArrayInputStream(DexPatchTest.fixture("Ltest/Unknown;",true)));
     }

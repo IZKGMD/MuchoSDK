@@ -305,7 +305,7 @@ public final class MainActivity extends Activity {
         if(legacyStatus==null)return;
         String status=LegacyReportFormat.status(LegacyReport.read(this));
         legacyStatus.setText("Legacy ARM32: "+status.replace('_',' '));
-        legacyStatus.setTextColor("GUEST_CODE_CONFIRMED".equals(status)?0xff7de4a1:
+        legacyStatus.setTextColor(("GUEST_CODE_CONFIRMED".equals(status)||status.startsWith("NATIVE_MENU_")||status.startsWith("NATIVE_PANEL_"))?0xff7de4a1:
             ("GUEST_SMOKE_LOAD_FAILED".equals(status)||"PROBE_SKIPPED".equals(status)?0xffffad9c:accent));
     }
     private void addLegacyDiagnostics(){
@@ -321,6 +321,15 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("Close",null).setNeutralButton("Export logs",(d,w)->exportLegacy()).show();
         }));
         content.addView(action("Export logs (Download)",v->exportLegacy()));
+        Switch nativeUi=new Switch(this);
+        nativeUi.setText("Native GD 1.81 menu (next launch)");
+        nativeUi.setTextColor(fg);
+        nativeUi.setChecked(LegacyUiSettings.enabled(this));
+        nativeUi.setOnCheckedChangeListener((button,enabled)->{
+            try{LegacyUiSettings.setEnabled(this,enabled);}
+            catch(IOException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}
+        });
+        content.addView(nativeUi);
     }
     private void exportLegacy(){
         if(exportingLegacy)return;

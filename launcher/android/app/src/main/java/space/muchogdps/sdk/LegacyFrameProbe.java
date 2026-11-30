@@ -15,11 +15,20 @@ public final class LegacyFrameProbe {
     private static final AtomicInteger frames = new AtomicInteger();
     private static volatile Runnable pending;
     private static volatile LegacyReport report;
+    private static volatile ClassLoader guestLoader;
+    private static volatile java.lang.reflect.Method uiTick;
+    private static boolean uiRequested;
+    private static boolean uiAttached;
+    private static volatile boolean uiReady;
+    private static volatile Runnable uiAction;
+    private static int uiFrames;
+    public static void bindGuestLoader(ClassLoader loader) { guestLoader=loader; }
     private LegacyFrameProbe() {}
 
     public static List<File> prepare(Context host, String apkPath, List<File> dexFiles, Consumer<String> guestLoad, Supplier<String> nativeLog) {
         pending = null;
         frames.set(0);
+        guestLoader=null;uiTick=null;uiAction=null;uiRequested=false;uiAttached=false;uiReady=false;uiFrames=0;
         final LegacyReport session = new LegacyReport(host);
         report = session;
         session.record("PREFLIGHT", "Inspecting selected guest", false);
@@ -37,6 +46,8 @@ public final class LegacyFrameProbe {
                 Log.i(TAG, "PROBE_SKIPPED: unknown GD 1.81 ARMv7 engine");
                 session.record("PROBE_SKIPPED","Unknown engine fingerprint; unmodified guest launch",true); return dexFiles;
             }
+            uiRequested=LegacyProbeCompatibility.supportsUi(archive.engineSha256) && LegacyUiSettings.enabled(host);
+            session.record("UI_PREFLIGHT",uiRequested?"Native Cocos2d menu enabled":"Smoke only; menu disabled or engine not audited",false);
             int at = -1;
             for (int i = 0; i < dexFiles.size(); i++) {
                 String name = dexFiles.get(i).getName();
@@ -47,7 +58,7 @@ public final class LegacyFrameProbe {
             }
             if (at < 0) throw new IOException("No primary dex");
             byte[] data;
-            try (InputStream in = new FileInputStream(dexFiles.get(at))) { data = LegacyFramePatch.patch(in); }
+            try (InputStream in = new FileInputStream(dexFiles.get(at))) { data = LegacyFramePatch.patch(in,uiRequested); }
             // Do not edit upstream cache or APK. Mark DEX read-only before writing.
             File root = new File(host.getCodeCacheDir(),"mucho-legacy-probe");
             if (!root.isDirectory() && !root.mkdirs() && !root.isDirectory()) throw new IOException("Cache unavailable");
@@ -71,6 +82,19 @@ public final class LegacyFrameProbe {
                 out.getFD().sync();
             }
             final String path = module.getAbsolutePath();
+            final String uiPath;
+            if(uiRequested){
+                File uiFile=new File(staging,"libmucho_legacy_menu.so");
+                try(InputStream in=host.getAssets().open("legacy-probe/libmucho_legacy_menu.so");
+                    FileOutputStream out=new FileOutputStream(uiFile)){
+                    if(!uiFile.setReadOnly())throw new IOException("Cannot protect UI module");
+                    byte[] buf=new byte[4096];int count;long total=0;
+                    while((count=in.read(buf))!=-1){total+=count;if(total>1024*1024)throw new IOException("UI module too large");out.write(buf,0,count);}
+                    if(total<52)throw new IOException("UI module incomplete");
+                    out.getFD().sync();
+                }
+                uiPath=uiFile.getAbsolutePath();
+            }else uiPath=null;
             List<File> result = new ArrayList<>(dexFiles);
             result.set(at,patched);
             pending = () -> {
@@ -82,7 +106,8 @@ public final class LegacyFrameProbe {
                     catch (RuntimeException | LinkageError e) { Log.w(TAG,"Native log unavailable",e); }
                     session.record(verified ? "GUEST_CODE_CONFIRMED" : "LOAD_RETURNED_UNVERIFIED",
                         verified ? "Armbat reported JNI_OnLoad=0x00010006 for this session's ARMv7 smoke module"
-                                 : "Loader returned, but exact JNI_OnLoad evidence was not available",true);
+                                 : "Loader returned, but exact JNI_OnLoad evidence was not available",!verified || uiPath==null);
+                    if(verified && uiPath!=null) { uiAction=()->guestLoad.accept(uiPath); uiReady=true; }
                 },"mucho-native-evidence").start();
             };
             session.record("PROBE_PREPARED","Read-only staged DEX; waiting for render callback",false);
@@ -98,10 +123,39 @@ public final class LegacyFrameProbe {
         }
     }
 
+    private static void tickUi(){
+        if(!uiReady)return;
+        LegacyReport session=report;
+        try{
+            if(uiTick==null){
+                uiReady=false;
+                session.record("UI_LOAD_BEGIN","Loading ARMv7 Cocos2d UI module",false);
+                Runnable load=uiAction;uiAction=null;
+                if(load==null||guestLoader==null)throw new IllegalStateException("Guest bridge unavailable");
+                load.run();
+                Class<?> bridge=Class.forName("space.muchogdps.legacy.GuestUi",false,guestLoader);
+                if(bridge.getClassLoader()!=guestLoader)throw new IllegalStateException("Wrong UI bridge loader");
+                uiTick=bridge.getMethod("tick");
+                uiReady=true;
+                session.record("UI_BRIDGE_READY","Native tick bound; looking for main menu",false);
+            }
+            if(++uiFrames%10!=0)return;
+            int state=((Integer)uiTick.invoke(null)).intValue();
+            if(state==1){uiAttached=true;session.record("NATIVE_MENU_ATTACHED","Cocos2d button added to MenuLayer",true);}
+            else if(state==2)session.record("NATIVE_PANEL_OPENED","MuchoSDK panel opened",true);
+            else if(state==3)session.record("NATIVE_PANEL_CLOSED","MuchoSDK panel closed",true);
+            else if(state<0){uiReady=false;session.record("NATIVE_UI_FAILED","Native UI status "+state,true);}
+            else if(!uiAttached && uiFrames==900)session.record("UI_WAITING_FOR_MENU","No exact MenuLayer found; still checking",true);
+        }catch(Exception|LinkageError e){
+            uiReady=false;
+            session.record("NATIVE_UI_FAILED",e.getClass().getSimpleName()+": "+e.getMessage(),true);
+        }
+    }
+
     /** Called from the guest's GL thread after nativeRender returns. */
     public static void safeTick() {
         Runnable action = pending;
-        if (action == null) return;
+        if (action == null) { tickUi(); return; }
         int frame = frames.incrementAndGet();
         LegacyReport session = report;
         if (frame == 1) {

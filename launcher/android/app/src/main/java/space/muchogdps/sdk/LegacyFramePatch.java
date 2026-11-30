@@ -17,12 +17,14 @@ import org.jf.dexlib2.writer.io.MemoryDataStore;
 /** Adds a host-Java callback after the original guest JNI render call. */
 final class LegacyFramePatch {
     static final String CALLBACK = "Lspace/muchogdps/sdk/LegacyFrameProbe;";
-    static byte[] patch(InputStream input) throws IOException {
+    static final String GUEST_UI = "Lspace/muchogdps/legacy/GuestUi;";
+    static byte[] patch(InputStream input) throws IOException { return patch(input,false); }
+    static byte[] patch(InputStream input,boolean ui) throws IOException {
         DexBackedDexFile dex = DexBackedDexFile.fromInputStream(DexPatch.OPS, new BufferedInputStream(input));
         DexPool pool = new DexPool(dex.getOpcodes());
         int hooks = 0;
         for (ClassDef c : dex.getClasses()) {
-            if (CALLBACK.equals(c.getType())) throw new IOException("Guest defines reserved host callback");
+            if (CALLBACK.equals(c.getType()) || GUEST_UI.equals(c.getType())) throw new IOException("Guest defines reserved host callback");
             if (!DexPatch.RENDERER.equals(c.getType())) { pool.internClass(c); continue; }
             List<Method> methods = new ArrayList<>();
             for (Method m : c.getMethods()) {
@@ -58,6 +60,12 @@ final class LegacyFramePatch {
                 c.getSourceFile(),c.getAnnotations(),c.getFields(),methods));
         }
         if (hooks != 1) throw new IOException("Expected exactly one render hook, found " + hooks);
+        if(ui) {
+            Method tick=new ImmutableMethod(GUEST_UI,"tick",Collections.emptyList(),"I",
+                0x109,Collections.emptySet(),Collections.emptySet(),null);
+            pool.internClass(new ImmutableClassDef(GUEST_UI,0x11,"Ljava/lang/Object;",Collections.emptyList(),
+                null,Collections.emptySet(),Collections.emptyList(),Collections.singletonList(tick)));
+        }
         MemoryDataStore out = new MemoryDataStore();
         pool.writeTo(out);
         return out.getData();

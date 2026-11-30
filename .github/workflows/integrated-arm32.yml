@@ -5,6 +5,7 @@ on:
     paths:
       - 'tools/integrate_armbat.py'
       - 'native/examples/legacy_smoke.c'
+      - 'native/examples/legacy_menu.c'
       - 'launcher/android/app/src/**'
       - '.github/workflows/integrated-arm32.yml'
   workflow_dispatch:
@@ -40,6 +41,9 @@ jobs:
           "$TOOL/armv7a-linux-androideabi21-clang" -shared -fPIC -nostdlib -Wl,--no-undefined -Wl,--hash-style=sysv -Wl,-soname,libmucho_legacy_smoke.so -o "$OUT/libmucho_legacy_smoke.so" native/examples/legacy_smoke.c
           "$TOOL/llvm-readelf" -h "$OUT/libmucho_legacy_smoke.so" | grep -E 'Machine:.*ARM$'
           "$TOOL/llvm-readelf" --dyn-syms "$OUT/libmucho_legacy_smoke.so" | grep JNI_OnLoad
+          "$TOOL/armv7a-linux-androideabi21-clang" -std=c11 -Wall -Wextra -Werror -O2 -shared -fPIC -nostdlib -Wl,--no-undefined -Wl,--hash-style=sysv -Wl,-soname,libmucho_legacy_menu.so -o "$OUT/libmucho_legacy_menu.so" native/examples/legacy_menu.c -ldl
+          "$TOOL/llvm-readelf" -h "$OUT/libmucho_legacy_menu.so" | grep -E 'Machine:.*ARM$'
+          "$TOOL/llvm-readelf" --dyn-syms --wide "$OUT/libmucho_legacy_menu.so" | grep Java_space_muchogdps_legacy_GuestUi_tick
       - name: Compile integrated application and run JVM tests
         working-directory: /tmp/armbat
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
@@ -49,7 +53,7 @@ jobs:
           TOOL="$ANDROID_HOME/build-tools/36.0.0"
           "$TOOL/apksigner" verify --verbose --print-certs "$APK" > SIGNATURE.txt
           "$TOOL/zipalign" -c -P 16 4 "$APK"
-          "$TOOL/aapt" dump badging "$APK" | grep "package: name='space.muchogdps.sdk' versionCode='33'"
+          "$TOOL/aapt" dump badging "$APK" | grep "package: name='space.muchogdps.sdk' versionCode='34'"
           "$TOOL/aapt" dump xmltree "$APK" AndroidManifest.xml > MANIFEST.txt
           grep -F 'dev.armbat.MainActivity' MANIFEST.txt
           grep -F ':arm32' MANIFEST.txt
@@ -68,15 +72,19 @@ jobs:
               assert int.from_bytes(probe[16:18],"little") == 3
               assert int.from_bytes(probe[18:20],"little") == 40
               assert probe == open("/tmp/armbat/app/src/main/assets/legacy-probe/libmucho_legacy_smoke.so","rb").read()
+              menu=z.read("assets/legacy-probe/libmucho_legacy_menu.so")
+              assert menu[:6] == b"\\x7fELF\\x01\\x01"
+              assert int.from_bytes(menu[18:20],"little")==40
+              assert menu==open("/tmp/armbat/app/src/main/assets/legacy-probe/libmucho_legacy_menu.so","rb").read()
               assert z.testzip() is None
           PY
-          cp "$APK" MuchoSDK-0.8.3-gd181-compat.apk
-          sha256sum MuchoSDK-0.8.3-gd181-compat.apk > SHA256SUMS.txt
+          cp "$APK" MuchoSDK-0.9.0-legacy-menu.apk
+          sha256sum MuchoSDK-0.9.0-legacy-menu.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: MuchoSDK-Integrated-ARM32
           path: |
-            MuchoSDK-0.8.3-gd181-compat.apk
+            MuchoSDK-0.9.0-legacy-menu.apk
             SHA256SUMS.txt
             SIGNATURE.txt
             MANIFEST.txt

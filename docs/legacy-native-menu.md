@@ -1,0 +1,7 @@
+# 0.9.0 legacy native menu preview
+
+The successful 0.8.3 device report confirms guest ARMv7 JNI execution. This preview keeps that smoke probe and only enables the additional Cocos2d UI for the inspected 1be5bda845ee019844cc9c2994204f103d89d5106c04532faef38157e2033739 engine (GD 1.81 build 20). The earlier fingerprint continues smoke-only. Engine symbols are resolved through Armbat's guest dlsym. Running scene +0xa0 is based on the exact engine's CCDirector::setNextScene and drawScene. CCSize uses an explicit AAPCS hidden result pointer; menu callback is a two-word ARM EABI member pointer.
+
+After smoke verification the host loads a separate ARMv7 library, and Armbat binds the tick method declared in a synthetic class in the staged guest DEX. The callback runs after nativeRender and polls for an exact MenuLayer under an exact CCScene. It adds a tagged button at the upper right; the panel opens/closes on subsequent render callbacks. It uses Cocos2d objects and original font assets. No external overlay, offsets from 2.209, or modification of the original APK. A private launcher switch disables the UI on the next guest launch.
+
+Expected report: UI_LOAD_BEGIN, UI_BRIDGE_READY, NATIVE_MENU_ATTACHED, NATIVE_PANEL_OPENED, NATIVE_PANEL_CLOSED. If the guest crashes, turn off Native GD 1.81 menu and export the last report. Native execution and touch routing of this new module are not yet device-tested. This is a UI preview, not an ARM32 third-party mod loader or Geode API implementation; existing modern loader stays untouched.
