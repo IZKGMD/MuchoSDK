@@ -1,0 +1,65 @@
+name: Integrated ARM32 Android preview
+on:
+  push:
+    branches: [modern-standalone-host]
+    paths:
+      - 'tools/integrate_armbat.py'
+      - '.github/workflows/integrated-arm32.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integrated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Retrieve pinned upstream source and verified native artifacts
+        run: |
+          git clone --depth 1 --branch v0.1.5 https://github.com/dima-xd/armbat.git /tmp/armbat
+          curl -fL --retry 3 https://github.com/dima-xd/armbat/releases/download/v0.1.5/armbat-0.1.5-6.apk -o /tmp/armbat.apk
+          curl -fL --retry 3 https://github.com/IZKGMD/MuchoSDK/releases/download/v0.7.1-standalone/MuchoSDK-0.7.1-standalone.apk -o /tmp/mucho.apk
+          python3 tools/integrate_armbat.py "$GITHUB_WORKSPACE" /tmp/armbat /tmp/armbat.apk /tmp/mucho.apk
+      - name: Compile integrated application and run JVM tests
+        working-directory: /tmp/armbat
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify integrated APK contents, manifest and signatures
+        run: |
+          APK=/tmp/armbat/app/build/outputs/apk/debug/app-debug.apk
+          TOOL="$ANDROID_HOME/build-tools/36.0.0"
+          "$TOOL/apksigner" verify --verbose --print-certs "$APK" > SIGNATURE.txt
+          "$TOOL/zipalign" -c -P 16 4 "$APK"
+          "$TOOL/aapt" dump badging "$APK" | grep "package: name='space.muchogdps.sdk' versionCode='30'"
+          "$TOOL/aapt" dump xmltree "$APK" AndroidManifest.xml > MANIFEST.txt
+          grep -F 'dev.armbat.MainActivity' MANIFEST.txt
+          grep -F ':arm32' MANIFEST.txt
+          grep -F 'space.muchogdps.sdk.ModernGameActivity' MANIFEST.txt
+          python3 - <<'PY'
+          import zipfile,hashlib
+          with zipfile.ZipFile("/tmp/armbat/app/build/outputs/apk/debug/app-debug.apk") as z, zipfile.ZipFile("/tmp/armbat.apk") as a, zipfile.ZipFile("/tmp/mucho.apk") as m:
+              for n in ["lib/arm64-v8a/libarmbat_jni.so","lib/arm64-v8a/libguestsdk.so","assets/guestplatform.dex"]:
+                  assert z.read(n)==a.read(n), n
+              for n in ["lib/arm64-v8a/libmucho_cocos.so","assets/modern-libs/arm64-v8a/libmucho_modern.so","assets/modern-bridge.dex"]:
+                  assert z.read(n)==m.read(n), n
+              assert z.read("assets/third-party/armbat/LICENSE")
+              assert z.read("assets/third-party/armbat/NOTICE")
+              assert z.testzip() is None
+          PY
+          cp "$APK" MuchoSDK-0.8.0-integrated-arm32.apk
+          sha256sum MuchoSDK-0.8.0-integrated-arm32.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MuchoSDK-Integrated-ARM32
+          path: |
+            MuchoSDK-0.8.0-integrated-arm32.apk
+            SHA256SUMS.txt
+            SIGNATURE.txt
+            MANIFEST.txt
+          if-no-files-found: error
