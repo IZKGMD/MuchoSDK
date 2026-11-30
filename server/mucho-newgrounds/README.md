@@ -1,6 +1,6 @@
 # MuchoNewgrounds API v1
 
-Source snapshot of the live PHP 8.2+ module from [MuchoCore commit bcb5060100c21e8e1ae244c5b2e2af7a17385ca7](https://github.com/IZKGMD/GMDmucho-core/commit/bcb5060100c21e8e1ae244c5b2e2af7a17385ca7). MIT license. No credentials, databases, audio files or server configuration included.
+Source snapshot of the live PHP 8.2+ module from [MuchoCore commit d0b31c5aba2a7ae02bbc42f4d82e0ac059827226](https://github.com/IZKGMD/GMDmucho-core/commit/d0b31c5aba2a7ae02bbc42f4d82e0ac059827226). MIT license. No credentials, databases, audio files or server configuration included.
 
 Live endpoint: https://muchogdps.space/api/v2/newgrounds.php
 
@@ -21,4 +21,7 @@ php server/mucho-newgrounds/tests/application/newgrounds-api-contract.php
 
 No database is required for the resolver contract test. Live integration requires MuchoCore. The provider currently resolves only approved local recordings; external Newgrounds requests from the VPS returned 403. This is not a mirror of the entire Newgrounds catalog.
 
-The source snapshot is pinned to the production-tested revision above. Future server changes must be synchronized intentionally; no automatic deployment is configured.
+The source snapshot is pinned to the source revision above. Future server changes must be synchronized intentionally; no automatic deployment is configured.
+
+## External metadata adapter (1.1)
+Configure an authorized HTTPS JSON provider using MUCHO_NG_PROVIDER_URL and optional MUCHO_NG_PROVIDER_TOKEN. The provider must explicitly grant metadata use and caching and return id, title, artist, metadata_allowed=true. The server checks the ID, applies bounded caching and outbound rate limits, refuses redirects, and exposes GET ?op=metadata&id=42. Metadata-only tracks are not playable. No live provider has been authorized or configured. No audio extraction, no change to the native plugin.
