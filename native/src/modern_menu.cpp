@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <fstream>
+#include <set>
 #include "modern_mods.h"
 #include "main_menu_layout.h"
 
@@ -26,6 +28,7 @@ void log(const char* text){
 // would return in s0/s1 instead of the indirect result buffer in x8.
 struct Size {
     float w,h;
+    Size(float a,float b):w(a),h(b){}
     Size(const Size& other):w(other.w),h(other.h){}
 };
 static_assert(sizeof(Size)==8,"CCSize layout");
@@ -76,8 +79,16 @@ struct API {
     void* extraVtable;
     Point (*worldAR)(void*,const Point&);
     Point (*localPoint)(void*,const Point&);
+    void* (*fileSprite)(const char*);
+    void* (*sliceFile)(const char*);
+    void* (*sliceFrame)(const char*);
+    void (*sliceSize)(void*,const Size&);
+    void (*sliceColor)(void*,const unsigned char*);
+    void (*spriteColor)(void*,const unsigned char*);
+    void (*setScaleX)(void*,float);
+    void (*setScaleY)(void*,float);
 } api{};
-bool bound=false,failed=false,managerReady=false,styleReady=false,mainButtonReady=false,geometryReady=false;
+bool bound=false,failed=false,managerReady=false,styleReady=false,mainButtonReady=false,geometryReady=false,skinReady=false;
 template<class T> bool sym(void* engine,T& out,const char* name){
     out=reinterpret_cast<T>(dlsym(engine,name));
     if(!out){log(name);return false;}return true;
@@ -136,6 +147,17 @@ bool bindMainGeometry(void* h){
     return sym(h,api.worldAR,"_ZN7cocos2d6CCNode21convertToWorldSpaceARERKNS_7CCPointE")
         &&sym(h,api.localPoint,"_ZN7cocos2d6CCNode18convertToNodeSpaceERKNS_7CCPointE");
 }
+bool bindSkin(void* h){
+    return mainButtonReady
+        &&sym(h,api.sliceFile,"_ZN7cocos2d9extension14CCScale9Sprite6createEPKc")
+        &&sym(h,api.sliceFrame,"_ZN7cocos2d9extension14CCScale9Sprite25createWithSpriteFrameNameEPKc")
+        &&sym(h,api.sliceSize,"_ZN7cocos2d9extension14CCScale9Sprite14setContentSizeERKNS_6CCSizeE")
+        &&sym(h,api.sliceColor,"_ZN7cocos2d9extension14CCScale9Sprite8setColorERKNS_10_ccColor3BE")
+        &&sym(h,api.fileSprite,"_ZN7cocos2d8CCSprite6createEPKc")
+        &&sym(h,api.spriteColor,"_ZN7cocos2d8CCSprite8setColorERKNS_10_ccColor3BE")
+        &&sym(h,api.setScaleX,"_ZN7cocos2d6CCNode9setScaleXEf")
+        &&sym(h,api.setScaleY,"_ZN7cocos2d6CCNode9setScaleYEf");
+}
 enum class Request {None,Open,Close,Refresh};
 enum class Filter {All,Enabled,Issues};
 enum class Workspace {Library,Runtime,Guide,Detail};
@@ -176,49 +198,6 @@ template<size_t I> void toggleClick(void*,void*){
 }
 using Click=void(*)(void*,void*);
 constexpr Click slots[]={toggleClick<0>,toggleClick<1>,toggleClick<2>,toggleClick<3>};
-bool addLabel(void* panel, const std::string& text,float scale,float x,float y){
-    auto* label=api.label(text.c_str(),"bigFont.fnt");if(!label)return false;
-    api.scale(label,scale);api.position(label,x,y);api.add(panel,label,1,0);return true;
-}
-bool addButton(void* menu,void* layer,const std::string& text,float scale,float x,float y,Click click){
-    auto* label=api.label(text.c_str(),"bigFont.fnt");if(!label)return false;
-    api.scale(label,scale);
-    auto* button=api.item(label,layer,{click,0});if(!button)return false;
-    api.position(button,x,y);api.menuAdd(menu,button);return true;
-}
-bool openClassicManager(void* layer,Size win){
-    visibleMods=mucho::mods();
-    if(page*pageSize>=visibleMods.size())page=0;
-    const unsigned char bg[]={12,19,35,248};
-    void* panel=api.colorLayer(bg,win.w,win.h);
-    void* menu=api.menu();if(!panel||!menu)return false;
-    api.position(panel,0,0);api.position(menu,0,0);
-    float cx=win.w/2.f;
-    if(!addLabel(panel,"MuchoSDK - Mods",0.65f,cx,win.h*0.88f))return false;
-    std::string count=std::to_string(visibleMods.size())+" installed   Page "+std::to_string(page+1)+"/"+std::to_string(std::max<size_t>(1,(visibleMods.size()+pageSize-1)/pageSize));
-    if(!addLabel(panel,count,0.30f,cx,win.h*0.76f))return false;
-    if(visibleMods.empty())addLabel(panel,"Import ARM64 mods in launcher",0.36f,cx,win.h*0.50f);
-    for(size_t i=0;i<pageSize&&page*pageSize+i<visibleMods.size();++i){
-        const auto& m=visibleMods[page*pageSize+i];
-        std::string name=m.name.substr(0,m.name.size()-3);
-        if(name.size()>27)name=name.substr(0,24)+"...";
-        std::string line=name+"   "+(m.enabled?"ON":"OFF")+" / "+m.status;
-        if(!addButton(menu,layer,line,0.36f,cx,win.h*(0.64f-i*0.115f),slots[i]))return false;
-    }
-    if(!addLabel(panel,"Changes apply after game restart",0.29f,cx,win.h*0.17f))return false;
-    if(!addButton(menu,layer,"Prev",0.45f,win.w*0.22f,win.h*0.065f,prevClick)
-       ||!addButton(menu,layer,"Close",0.45f,cx,win.h*0.065f,closeClick)
-       ||!addButton(menu,layer,"Next",0.45f,win.w*0.78f,win.h*0.065f,nextClick))return false;
-    api.add(panel,menu,2,0);
-    // Disable existing direct Cocos menus only after the panel has been constructed.
-    void* children=api.children(layer);
-    if(children){unsigned n=api.count(children);for(unsigned i=0;i<n && i<256;++i){
-        auto* child=api.at(children,i);
-        if(exactType(child,api.ccMenuVtable)&&api.enabled(child)){disabledMenus.push_back(child);api.setEnabled(child,false);}
-    }}
-    api.add(layer,panel,200,panelTag);managerOwner=layer;log("MOD_MANAGER_OPENED");return true;
-}
-
 struct RGB { unsigned char r,g,b; };
 // MuchoCore Studio tokens (public/assets/mucho-design-system.css).
 constexpr RGB backdrop{16,16,23}, frame{33,25,46}, border{60,53,74},
@@ -226,14 +205,79 @@ constexpr RGB backdrop{16,16,23}, frame{33,25,46}, border{60,53,74},
     selected{48,40,62}, white{243,240,248}, muted{194,187,206},
     green{159,198,170}, amber{231,194,132}, red{238,146,151}, inactive{41,33,54},
     subtle{153,144,168}, ink{23,18,31};
-void* rect(void* parent,RGB c,float x,float y,float w,float h,int z=0){
+std::set<std::string> fileAssets;
+bool assetsRead=false;
+void readAssetIndex(){
+    if(assetsRead)return;
+    assetsRead=true;
+    auto slash=report.find_last_of('/');
+    if(slash==std::string::npos)return;
+    std::ifstream file(report.substr(0,slash)+"/modern-gj-assets.txt");
+    for(std::string line;std::getline(file,line);)fileAssets.insert(line);
+}
+bool hasFrame(const char* name){
+    auto* cache=api.frameCache();
+    return cache&&api.frameByName(cache,name);
+}
+bool hasFile(const char* name){
+    readAssetIndex();
+    return fileAssets.count(name)!=0;
+}
+void* originalSprite(const char* name){
+    if(hasFrame(name))return api.frameSprite(name);
+    if(hasFile(name))return api.fileSprite(name);
+    return nullptr;
+}
+void* originalSlice(const char* name){
+    if(hasFrame(name))return api.sliceFrame(name);
+    if(hasFile(name))return api.sliceFile(name);
+    return nullptr;
+}
+void* firstSlice(const char* const* names,size_t count){
+    for(size_t i=0;i<count;++i)if(auto* node=originalSlice(names[i]))return node;
+    return nullptr;
+}
+bool eq(RGB a,RGB b){return a.r==b.r&&a.g==b.g&&a.b==b.b;}
+// Original GD nine-slice textures. Tint is multiplicative, so use lighter
+// lavender modulation on the baked shading instead of crushing it to #21192e.
+RGB panelTint(RGB c){
+    if(eq(c,cardA))return {147,126,179};
+    if(eq(c,accent))return {224,194,255};
+    if(eq(c,selected))return {186,156,238};
+    if(eq(c,frame))return {120,104,151};
+    return {105,92,132};
+}
+void* skinPanel(void* parent,RGB c,float x,float y,float w,float h,int z=0){
     if(w<=0||h<=0)return nullptr;
-    const unsigned char rgba[]={c.r,c.g,c.b,255};
-    auto* node=api.colorLayer(rgba,w,h);
+    const char* names[]={"square02_001.png","square01_001.png","GJ_square01.png","GJ_square02.png"};
+    auto* node=firstSlice(names,4);
     if(!node)return nullptr;
-    api.position(node,x,y);
+    api.sliceSize(node,Size(w,h));
+    auto tint=panelTint(c);const unsigned char rgb[]={tint.r,tint.g,tint.b};
+    api.sliceColor(node,rgb);
+    api.position(node,x+w/2,y+h/2);
     if(parent)api.add(parent,node,z,0);
     return node;
+}
+void* skinRoot(Size win){
+    // The solid base is only the underlay; the visible background is GD art.
+    const unsigned char base[]={16,16,23,255};
+    auto* panel=api.colorLayer(base,win.w,win.h);
+    if(!panel)return nullptr;
+    api.position(panel,0,0);
+    const char* backgrounds[]={"GJ_gradientBG.png","game_bg_01_001.png"};
+    void* bg=nullptr;
+    for(const char* name:backgrounds)if((bg=originalSprite(name)))break;
+    if(bg){
+        const auto& sz=api.contentSize(bg);
+        if(sz.w>0&&sz.h>0&&std::isfinite(sz.w)&&std::isfinite(sz.h)){
+            api.setScaleX(bg,win.w/sz.w);api.setScaleY(bg,win.h/sz.h);
+            const unsigned char tint[]={70,56,101};api.spriteColor(bg,tint);
+            api.position(bg,win.w/2,win.h/2);api.add(panel,bg,0,0);
+            return panel;
+        }
+    }
+    return skinPanel(panel,frame,0,0,win.w,win.h)?panel:nullptr;
 }
 bool labelAt(void* parent,const std::string& text,RGB c,float scale,float x,float y,float maxWidth,bool left=false,bool heading=false){
     auto* l=api.label(text.c_str(),heading?"bigFont.fnt":"chatFont.fnt");
@@ -247,22 +291,22 @@ bool labelAt(void* parent,const std::string& text,RGB c,float scale,float x,floa
     api.add(parent,l,2,0);
     return true;
 }
-RGB lighter(RGB c){
-    auto up=[](unsigned char n){return static_cast<unsigned char>(std::min(255,int(n)+22));};
-    return {up(c.r),up(c.g),up(c.b)};
-}
 void* buttonFace(RGB bg,RGB fg,const std::string& text,float w,float h,float scale){
-    auto* node=rect(nullptr,bg,0,0,w,h);
+    const bool primary=eq(bg,accent)||eq(bg,selected);
+    const char* names[]={"GJ_button_04.png","GJ_button_05.png","GJ_button_01.png","GJ_button_02.png"};
+    auto* node=firstSlice(names,4);
     if(!node)return nullptr;
-    if(!rect(node,border,0,0,w,1,1))return nullptr;
-    if(!labelAt(node,text,fg,scale,w/2,h/2,w-6))return nullptr;
+    api.sliceSize(node,Size(w,h));
+    const unsigned char tint[]={static_cast<unsigned char>(primary?225:160),static_cast<unsigned char>(primary?195:145),static_cast<unsigned char>(primary?255:194)};
+    api.sliceColor(node,tint);
+    // White text survives the original texture's baked shading.
+    if(!labelAt(node,text,fg.r<80?white:fg,scale,w/2,h/2,w-6,false,true))return nullptr;
     return node;
 }
 bool styledButton(void* menu,void* layer,const std::string& text,RGB bg,RGB fg,float x,float y,float w,float h,float scale,Click click){
-    auto* normal=buttonFace(bg,fg,text,w,h,scale);
-    auto* pressed=buttonFace(lighter(bg),fg,text,w,h,scale);
-    if(!normal||!pressed)return false;
-    auto* item=api.spriteItem(normal,pressed,layer,{click,0});
+    auto* face=buttonFace(bg,fg,text,w,h,scale);
+    if(!face)return false;
+    auto* item=api.extraItem(face,nullptr,layer,{click,0});
     if(!item)return false;
     api.position(item,x,y);api.menuAdd(menu,item);return true;
 }
@@ -288,7 +332,7 @@ void detailToggle(void*,void*){
 }
 constexpr Click detailSlots[]={detailsClick<0>,detailsClick<1>,detailsClick<2>,detailsClick<3>};
 bool nativeIcon(void* parent,const char* texture,float x,float y,float width){
-    auto* sprite=gameSprite(texture);
+    auto* sprite=originalSprite(texture);
     if(!sprite)return false;
     const Size& sz=api.contentSize(sprite);
     if(!std::isfinite(sz.w)||!std::isfinite(sz.h)||sz.w<=0||sz.h<=0)return false;
@@ -325,28 +369,36 @@ bool openStyledManager(void* layer,Size win){
         if(filter==Filter::All||(filter==Filter::Enabled&&m.enabled)||(filter==Filter::Issues&&m.status=="ERROR"))visibleMods.push_back(m);
     }
     if(page*pageSize>=visibleMods.size())page=0;
-    auto* panel=rect(nullptr,backdrop,0,0,win.w,win.h);
+    auto* panel=skinRoot(win);
     auto* menu=api.menu();if(!panel||!menu)return false;
     api.position(menu,0,0);
     // MuchoCore-style edge-to-edge workspace. No Geode frame or artwork.
     float u=std::min(win.w/480.f,win.h/270.f);
     float ox=(win.w-480*u)/2,oy=(win.h-270*u)/2;
-    auto R=[&](RGB c,float x,float y,float w,float h,int z=0){return rect(panel,c,ox+x*u,oy+y*u,w*u,h*u,z)!=nullptr;};
+    auto R=[&](RGB c,float x,float y,float w,float h,int z=0){
+        // Drop the old hand-drawn divider/status bars instead of stretching
+        // nine-slice borders into single-pixel rectangles.
+        if(w<9||h<9)return true;
+        return skinPanel(panel,c,ox+x*u,oy+y*u,w*u,h*u,z)!=nullptr;
+    };
     auto L=[&](const std::string& t,RGB c,float scale,float x,float y,float max,bool left=false,bool head=false){
         return labelAt(panel,t,c,scale*u,ox+x*u,oy+y*u,max*u,left,head);
     };
     auto B=[&](const std::string& t,RGB c,RGB fg,float x,float y,float w,float h,float scale,Click cb){
         return styledButton(menu,layer,t,c,fg,ox+x*u,oy+y*u,w*u,h*u,scale*u,cb);
     };
+    auto A=[&](const char* name,float x,float y,float width,Click cb){
+        return nativeAction(menu,layer,name,ox+x*u,oy+y*u,width*u,cb);
+    };
     const bool library=workspace==Workspace::Library||workspace==Workspace::Detail;
     if(!R(frame,0,235,480,35)||!R(border,0,234,480,1)
        ||!R(accent,12,242,22,22)||!L("M",ink,0.65f,23,253,17,false,true)
        ||!L("MuchoSDK",white,0.62f,42,255,110,true)
-       ||!L("0.5.7 / ARM64",subtle,0.37f,42,244,110,true)
+       ||!L("0.5.8 / ARM64",subtle,0.37f,42,244,110,true)
        ||!B("Library",library?selected:frame,library?accent:muted,209,253,71,26,0.52f,libraryClick)
        ||!B("Runtime",workspace==Workspace::Runtime?selected:frame,workspace==Workspace::Runtime?accent:muted,284,253,71,26,0.52f,runtimeClick)
        ||!B("Guide",workspace==Workspace::Guide?selected:frame,workspace==Workspace::Guide?accent:muted,359,253,71,26,0.52f,guideClick)
-       ||!B("Exit",cardA,white,445,253,49,26,0.52f,closeClick))return false;
+       ||!(A("GJ_closeBtn_001.png",445,253,24,closeClick)||B("Exit",cardA,white,445,253,49,26,0.52f,closeClick)))return false;
     if(!R(accent,library?174:workspace==Workspace::Runtime?249:324,240,70,1,1))return false;
     if(workspace==Workspace::Library){
         if(!L("Modules",white,0.86f,12,219,182,true)
@@ -377,7 +429,8 @@ bool openStyledManager(void* layer,Size win){
                ||!L("ARM64 / ABI v1",subtle,0.37f,30,y+6,212,true)
                ||!L(runtimeState(m),runtimeColor(m),0.43f,258,y+13,91,true)
                ||!B("Details",inactive,white,374,y+13,53,23,0.45f,detailSlots[i])
-               ||!B(m.enabled?"On":"Off",m.enabled?accent:inactive,m.enabled?ink:muted,437,y+13,48,23,0.52f,slots[i]))return false;
+               ||!(A(m.enabled?"GJ_checkOn_001.png":"GJ_checkOff_001.png",437,y+13,21,slots[i])||
+                    B(m.enabled?"On":"Off",m.enabled?accent:inactive,white,437,y+13,48,23,0.52f,slots[i])))return false;
         }
         size_t pages=std::max<size_t>(1,(visibleMods.size()+pageSize-1)/pageSize);
         if(!L(std::to_string(visibleMods.size())+" modules",subtle,0.43f,16,22,160,true)
@@ -448,21 +501,22 @@ bool openStyledManager(void* layer,Size win){
         auto* child=api.at(children,i);
         if(exactType(child,api.ccMenuVtable)&&api.enabled(child)){disabledMenus.push_back(child);api.setEnabled(child,false);}
     }}
-    api.add(layer,panel,200,panelTag);managerOwner=layer;log("MOD_MANAGER_STUDIO_OPENED");return true;
+    api.add(layer,panel,200,panelTag);managerOwner=layer;log("MOD_MANAGER_GJ_SKIN_OPENED");return true;
 }
 bool openManager(void* layer,Size win){
-    if(styleReady){
-        if(openStyledManager(layer,win))return true;
-        log("MOD_MANAGER_STYLE_FALLBACK");
-    }
-    return openClassicManager(layer,win);
+    if(styleReady&&skinReady&&openStyledManager(layer,win))return true;
+    log("MOD_MANAGER_GJ_SKIN_UNAVAILABLE");
+    // Never silently switch to the old custom-painted rectangles.
+    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Original GD UI resources could not be loaded.\nUse the launcher Mods tab for now.\nSee Last hosted session report."),"OK",nullptr);
+    if(popup)api.show(popup);
+    return popup!=nullptr;
 }
 void opened(void*,void*){
 
     if(managerReady){request=Request::Open;page=0;filter=Filter::All;workspace=Workspace::Library;selectedModule.clear();return;}
 
     log("NATIVE_MENU_CLICKED");
-    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Independent ARM64 host\nNative Cocos2d interface\nGD 2.209 | Preview 0.5.7\nManager symbols unavailable"),"Close",nullptr);
+    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Independent ARM64 host\nNative Cocos2d interface\nGD 2.209 | Preview 0.5.8\nManager symbols unavailable"),"Close",nullptr);
     if(popup){api.show(popup);log("NATIVE_MENU_OPENED");}
 }
 
@@ -580,7 +634,7 @@ void tick(){
         mainButtonReady=bindMainButton(h);log(mainButtonReady?"MAIN_BUTTON_SYMBOLS_READY":"MAIN_BUTTON_SYMBOLS_UNAVAILABLE");
         geometryReady=mainButtonReady&&bindMainGeometry(h);
         managerReady=bindManager(h);
-        if(managerReady){mucho::configure(modsDirectory,fingerprint,h);log("MOD_MANAGER_SYMBOLS_READY");styleReady=bindStyle(h);log(styleReady?"MOD_MANAGER_STYLE_READY":"MOD_MANAGER_STYLE_UNAVAILABLE");}
+        if(managerReady){mucho::configure(modsDirectory,fingerprint,h);log("MOD_MANAGER_SYMBOLS_READY");styleReady=bindStyle(h);log(styleReady?"MOD_MANAGER_STYLE_READY":"MOD_MANAGER_STYLE_UNAVAILABLE");skinReady=styleReady&&bindSkin(h);log(skinReady?"GJ_SKIN_SYMBOLS_READY":"GJ_SKIN_SYMBOLS_UNAVAILABLE");}
     }
     void* director=api.director();if(!director)return;
     void* scene=nullptr;memcpy(&scene,static_cast<char*>(director)+runningSceneOffset,sizeof(scene));

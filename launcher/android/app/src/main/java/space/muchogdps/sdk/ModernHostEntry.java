@@ -29,7 +29,7 @@ public final class ModernHostEntry extends Activity {
         Button close=new Button(this);close.setText("Exit host session");close.setOnClickListener(v->{finishAndRemoveTask();android.os.Process.killProcess(android.os.Process.myPid());});l.addView(close);setContentView(l);
         if(gameLoader!=null){status.setText("Previous session is still loaded. Exit host session and relaunch.");return;}
         report=new File(getFilesDir(),"modern-session.txt");
-        try(FileOutputStream f=new FileOutputStream(report)){f.write("MuchoSDK 0.5.7 standalone ARM64\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));}catch(IOException ignored){}
+        try(FileOutputStream f=new FileOutputStream(report)){f.write("MuchoSDK 0.5.8 standalone ARM64\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));}catch(IOException ignored){}
         Thread.UncaughtExceptionHandler old=Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread,error)->{
             record("UNCAUGHT: "+Log.getStackTraceString(error));
@@ -64,6 +64,7 @@ public final class ModernHostEntry extends Activity {
         File dir=new File(getCodeCacheDir(),"modern-"+UUID.randomUUID());File libs=new File(dir,"lib");
         if(!libs.mkdirs())throw new IOException("Cannot create private host directory");
         try(ZipFile z=new ZipFile(source)){
+            indexGJAssets(z);
             extract(z,"lib/arm64-v8a/libfmod.so",new File(libs,"libfmod.so"),FMOD);
             extract(z,"lib/arm64-v8a/libcocos2dcpp.so",new File(libs,"libcocos2dcpp.so"),ENGINE);
             ZipEntry dexEntry=z.getEntry("classes.dex");
@@ -94,6 +95,22 @@ public final class ModernHostEntry extends Activity {
             gameLoader=loader;
         }
         record("DEX_PATCHED: mount + APK path + render callback");
+    }
+    private void indexGJAssets(ZipFile zip)throws IOException{
+        // Index only names of stock textures, not their bytes. No game art
+        // is copied into the SDK APK. Frame-atlas names are checked in C++.
+        String[] wanted={"GJ_gradientBG.png","game_bg_01_001.png","square02_001.png","square01_001.png","GJ_square01.png","GJ_square02.png","GJ_button_01.png","GJ_button_02.png","GJ_button_04.png","GJ_button_05.png","GJ_closeBtn_001.png","GJ_checkOn_001.png","GJ_checkOff_001.png"};
+        int count=0;
+        try(PrintWriter out=new PrintWriter(new File(getFilesDir(),"modern-gj-assets.txt"),"UTF-8")){
+            for(String name:wanted){
+                String stem=name.substring(0,name.length()-4);
+                if(zip.getEntry("assets/"+name)!=null||zip.getEntry("assets/"+stem+"-hd.png")!=null||zip.getEntry("assets/"+stem+"-uhd.png")!=null){
+                    out.println(name);count++;
+                }
+            }
+            if(out.checkError())throw new IOException("Cannot write texture index");
+        }
+        record("GJ_TEXTURE_FILE_NAMES_INDEXED: "+count);
     }
     private static void extract(ZipFile z,String name,File out,String expected)throws Exception{
         ZipEntry e=z.getEntry(name);if(e==null)throw new IOException("Missing "+name);
