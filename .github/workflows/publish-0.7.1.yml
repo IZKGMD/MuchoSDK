@@ -1,0 +1,51 @@
+name: Publish standalone 0.7.1 APK
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-0.7.1.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Require successful builds
+        run: |
+          gh run watch 46338519772 --exit-status --interval 5
+      - name: Retrieve verified APK
+        run: |
+          gh run download 46338519772 --name MuchoSDK-Launcher-Android --dir dist
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          mv MuchoSDK-Launcher-debug.apk MuchoSDK-0.7.1-standalone.apk
+          if unzip -Z1 MuchoSDK-0.7.1-standalone.apk | grep -Eq '^assets/(geode-ui/|GJ_.*\.png$)'; then exit 1; fi
+          sha256sum MuchoSDK-0.7.1-standalone.apk > SHA256SUMS.txt
+      - name: Report signer certificate and alignment
+        run: |
+          tool="$ANDROID_HOME/build-tools/35.0.0"
+          if [ ! -x "$tool/apksigner" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
+          fi
+          "$tool/apksigner" verify --verbose --print-certs dist/MuchoSDK-0.7.1-standalone.apk | tee dist/SIGNATURE.txt
+          "$tool/zipalign" -c -P 16 4 dist/MuchoSDK-0.7.1-standalone.apk
+      - name: Package bundled native demo
+        run: |
+          python3 - <<'PY'
+          import json,zipfile
+          apk="dist/MuchoSDK-0.7.1-standalone.apk"
+          manifest={"format":1,"abi":1,"id":"mucho.demo","name":"Mucho Demo","version":"1.0.0","author":"MuchoSDK","description":"Checks that the native initializer runs inside Geometry Dash.","game":"2.209","arch":"arm64-v8a","engine_sha256":"46b0e17f6323979f5cd415a8a241269ac384f796a5ef35e668dfe7af3346d0c1"}
+          with zipfile.ZipFile(apk) as a, zipfile.ZipFile("dist/mucho-demo-1.0.0.mucho","w",zipfile.ZIP_DEFLATED) as z:
+              z.writestr("mod.json",json.dumps(manifest,indent=2))
+              z.writestr("lib/arm64-v8a/mod.so",a.read("assets/modern-libs/arm64-v8a/mucho-demo.so"))
+          with zipfile.ZipFile("dist/mucho-demo-1.0.0.mucho") as z:
+              assert z.testzip() is None
+          PY
+      - name: Publish preview
+        run: |
+          gh release create v0.7.1-standalone dist/MuchoSDK-0.7.1-standalone.apk dist/SHA256SUMS.txt dist/SIGNATURE.txt dist/mucho-demo-1.0.0.mucho --target "$GITHUB_SHA" --title "MuchoSDK 0.7.1 Legacy ARM32 Preview" --notes "Build 0e34aeb1a4afee533ac78d364af462c34b0825ea. Adds read-only ARM32 APK preflight and explicit import into external Armbat v0.1.5. Guest execution and in-game legacy SDK not yet verified. Physical device rendering unverified. Debug signer may differ; preserve data before removing existing version." --prerelease
