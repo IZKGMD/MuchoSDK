@@ -35,7 +35,9 @@ jobs:
           OUT=/tmp/armbat/app/src/main/assets/legacy-probe
           mkdir -p "$OUT"
           "$TOOL/armv7a-linux-androideabi21-clang" -shared -fPIC -nostdlib -Wl,--no-undefined -Wl,--hash-style=sysv -Wl,-soname,libmucho_legacy_smoke.so -o "$OUT/libmucho_legacy_smoke.so" native/examples/legacy_smoke.c
-          "$TOOL/llvm-readelf" -h "$OUT/libmucho_legacy_smoke.so" | grep -E 'Machine:.*ARM
+          "$TOOL/llvm-readelf" -h "$OUT/libmucho_legacy_smoke.so" | grep -E 'Machine:.*ARM$'
+          "$TOOL/llvm-readelf" --dyn-syms "$OUT/libmucho_legacy_smoke.so" | grep JNI_OnLoad
+      - name: Compile integrated application and run JVM tests
         working-directory: /tmp/armbat
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - name: Verify integrated APK contents, manifest and signatures
@@ -63,44 +65,6 @@ jobs:
               assert int.from_bytes(probe[16:18],"little") == 3
               assert int.from_bytes(probe[18:20],"little") == 40
               assert probe == open("/tmp/armbat/app/src/main/assets/legacy-probe/libmucho_legacy_smoke.so","rb").read()
-              assert z.testzip() is None
-          PY
-          cp "$APK" MuchoSDK-0.8.1-legacy-probe.apk
-          sha256sum MuchoSDK-0.8.1-legacy-probe.apk > SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MuchoSDK-Integrated-ARM32
-          path: |
-            MuchoSDK-0.8.1-legacy-probe.apk
-            SHA256SUMS.txt
-            SIGNATURE.txt
-            MANIFEST.txt
-          if-no-files-found: error
-
-          "$TOOL/llvm-readelf" --dyn-syms "$OUT/libmucho_legacy_smoke.so" | grep JNI_OnLoad
-      - name: Compile integrated application and run JVM tests
-        working-directory: /tmp/armbat
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
-      - name: Verify integrated APK contents, manifest and signatures
-        run: |
-          APK=/tmp/armbat/app/build/outputs/apk/debug/app-debug.apk
-          TOOL="$ANDROID_HOME/build-tools/36.0.0"
-          "$TOOL/apksigner" verify --verbose --print-certs "$APK" > SIGNATURE.txt
-          "$TOOL/zipalign" -c -P 16 4 "$APK"
-          "$TOOL/aapt" dump badging "$APK" | grep "package: name='space.muchogdps.sdk' versionCode='31'"
-          "$TOOL/aapt" dump xmltree "$APK" AndroidManifest.xml > MANIFEST.txt
-          grep -F 'dev.armbat.MainActivity' MANIFEST.txt
-          grep -F ':arm32' MANIFEST.txt
-          grep -F 'space.muchogdps.sdk.ModernGameActivity' MANIFEST.txt
-          python3 - <<'PY'
-          import zipfile,hashlib
-          with zipfile.ZipFile("/tmp/armbat/app/build/outputs/apk/debug/app-debug.apk") as z, zipfile.ZipFile("/tmp/armbat.apk") as a, zipfile.ZipFile("/tmp/mucho.apk") as m:
-              for n in ["lib/arm64-v8a/libarmbat_jni.so","lib/arm64-v8a/libguestsdk.so","assets/guestplatform.dex"]:
-                  assert z.read(n)==a.read(n), n
-              for n in ["lib/arm64-v8a/libmucho_cocos.so","assets/modern-libs/arm64-v8a/libmucho_modern.so","assets/modern-bridge.dex"]:
-                  assert z.read(n)==m.read(n), n
-              assert z.read("assets/third-party/armbat/LICENSE")
-              assert z.read("assets/third-party/armbat/NOTICE")
               assert z.testzip() is None
           PY
           cp "$APK" MuchoSDK-0.8.1-legacy-probe.apk
