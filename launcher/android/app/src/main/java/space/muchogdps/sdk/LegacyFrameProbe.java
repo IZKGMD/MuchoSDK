@@ -1,0 +1,94 @@
+package space.muchogdps.sdk;
+
+import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.util.Log;
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+
+/** Host-side diagnostic only. Never loads user modules or uses host dlopen for ARM32. */
+public final class LegacyFrameProbe {
+    private static final String TAG = "MuchoSDK.Legacy";
+    private static final String ENGINE = "cfb51b140a65bedba0cb95de1b8255561aa9c7cdca9101f93ac253aa64b74540";
+    private static final AtomicInteger frames = new AtomicInteger();
+    private static volatile Runnable pending;
+    private LegacyFrameProbe() {}
+
+    public static List<File> prepare(Context host, String apkPath, List<File> dexFiles, Consumer<String> guestLoad) {
+        pending = null;
+        frames.set(0);
+        File patched = null, module = null;
+        try {
+            PackageInfo info = host.getPackageManager().getPackageArchiveInfo(apkPath, 0);
+            if (info == null || !"1.81".equals(info.versionName) || info.versionCode != 20) return dexFiles;
+            LegacyArmArchive archive = LegacyArmArchive.inspect(new File(apkPath));
+            if (!"armeabi-v7a".equals(archive.abi) || !ENGINE.equals(archive.engineSha256)) {
+                Log.i(TAG, "PROBE_SKIPPED: unknown GD 1.81 ARMv7 engine"); return dexFiles;
+            }
+            int at = -1;
+            for (int i = 0; i < dexFiles.size(); i++) {
+                String name = dexFiles.get(i).getName();
+                if ("classes.dex".equals(name)) {
+                    if (at >= 0) throw new IOException("Duplicate primary dex");
+                    at = i;
+                } else if (name.matches("classes[0-9]+\\.dex")) throw new IOException("Unexpected multidex game");
+            }
+            if (at < 0) throw new IOException("No primary dex");
+            byte[] data;
+            try (InputStream in = new FileInputStream(dexFiles.get(at))) { data = LegacyFramePatch.patch(in); }
+            // Do not edit upstream cache or APK. Mark DEX read-only before writing.
+            File root = new File(host.getCodeCacheDir(),"mucho-legacy-probe");
+            if (!root.isDirectory() && !root.mkdirs() && !root.isDirectory()) throw new IOException("Cache unavailable");
+            File session = new File(root, UUID.randomUUID().toString());
+            if (!session.mkdir()) throw new IOException("Cannot create session");
+            patched = new File(session,"classes.dex");
+            try (FileOutputStream out = new FileOutputStream(patched)) {
+                if (!patched.setReadOnly()) throw new IOException("Cannot mark DEX read-only");
+                out.write(data); out.getFD().sync();
+            }
+            module = new File(session,"libmucho_legacy_smoke.so");
+            try (InputStream in = host.getAssets().open("legacy-probe/libmucho_legacy_smoke.so");
+                 FileOutputStream out = new FileOutputStream(module)) {
+                if (!module.setReadOnly()) throw new IOException("Cannot mark probe read-only");
+                byte[] b = new byte[4096]; int n; long total = 0;
+                while ((n = in.read(b)) != -1) {
+                    total += n; if (total > 1024 * 1024) throw new IOException("Probe too large");
+                    out.write(b,0,n);
+                }
+                if (total < 52) throw new IOException("Probe incomplete");
+                out.getFD().sync();
+            }
+            final String path = module.getAbsolutePath();
+            List<File> result = new ArrayList<>(dexFiles);
+            result.set(at,patched);
+            pending = () -> guestLoad.accept(path);
+            Log.i(TAG,"PROBE_PREPARED: GD 1.81 ARMv7, original APK unchanged");
+            return result;
+        } catch (Exception | LinkageError e) {
+            pending = null;
+            if (patched != null) patched.delete();
+            if (module != null) module.delete();
+            Log.w(TAG,"PROBE_SKIPPED: using original guest dex",e);
+            return dexFiles;
+        }
+    }
+
+    /** Called from the guest's GL thread after nativeRender returns. */
+    public static void safeTick() {
+        Runnable action = pending;
+        if (action == null) return;
+        int frame = frames.incrementAndGet();
+        if (frame == 1) Log.i(TAG,"FIRST_GUEST_FRAME");
+        if (frame != 60) return;
+        pending = null;
+        try {
+            Log.i(TAG,"GUEST_SMOKE_LOAD_BEGIN");
+            action.run();
+            Log.i(TAG,"GUEST_SMOKE_LOAD_RETURNED; verify Armbat JNI_OnLoad result");
+        } catch (Exception | LinkageError e) {
+            Log.e(TAG,"GUEST_SMOKE_LOAD_FAILED",e);
+        }
+    }
+}
