@@ -1,0 +1,40 @@
+name: Publish standalone 0.6.1 APK
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-0.6.1.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Require successful builds
+        run: |
+          gh run watch 46331486468 --exit-status --interval 5
+          gh run watch 46331486466 --exit-status --interval 5
+      - name: Retrieve verified APK
+        run: |
+          gh run download 46331486466 --name MuchoSDK-Launcher-Android --dir dist
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          mv MuchoSDK-Launcher-debug.apk MuchoSDK-0.6.1-standalone.apk
+          if unzip -Z1 MuchoSDK-0.6.1-standalone.apk | grep -Eq '^assets/(geode-ui/|GJ_.*\.png$)'; then exit 1; fi
+          sha256sum MuchoSDK-0.6.1-standalone.apk > SHA256SUMS.txt
+      - name: Report signer certificate and alignment
+        run: |
+          tool="$ANDROID_HOME/build-tools/35.0.0"
+          if [ ! -x "$tool/apksigner" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
+          fi
+          "$tool/apksigner" verify --verbose --print-certs dist/MuchoSDK-0.6.1-standalone.apk | tee dist/SIGNATURE.txt
+          "$tool/zipalign" -c -P 16 4 dist/MuchoSDK-0.6.1-standalone.apk
+      - name: Publish preview
+        run: |
+          gh release create v0.6.1-standalone dist/MuchoSDK-0.6.1-standalone.apk dist/SHA256SUMS.txt dist/SIGNATURE.txt --target "$GITHUB_SHA" --title "MuchoSDK 0.6.1 GD UI Polish" --notes "Build 4aeb4cc3b8c821daebe95a5f2f299e5610ca2509. Original purple GD frame, dark MuchoCore list, smaller icon tabs and native side actions. Device rendering not yet verified. Debug signer may differ from previous release; preserve data before removing any installed version." --prerelease
