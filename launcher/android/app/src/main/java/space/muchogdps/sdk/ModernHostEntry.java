@@ -29,7 +29,7 @@ public final class ModernHostEntry extends Activity {
         Button close=new Button(this);close.setText("Exit host session");close.setOnClickListener(v->{finishAndRemoveTask();android.os.Process.killProcess(android.os.Process.myPid());});l.addView(close);setContentView(l);
         if(gameLoader!=null){status.setText("Previous session is still loaded. Exit host session and relaunch.");return;}
         report=new File(getFilesDir(),"modern-session.txt");
-        try(FileOutputStream f=new FileOutputStream(report)){f.write("MuchoSDK 0.5.8 standalone ARM64\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));}catch(IOException ignored){}
+        try(FileOutputStream f=new FileOutputStream(report)){f.write("MuchoSDK 0.5.9 standalone ARM64\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));}catch(IOException ignored){}
         Thread.UncaughtExceptionHandler old=Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread,error)->{
             record("UNCAUGHT: "+Log.getStackTraceString(error));
@@ -99,7 +99,7 @@ public final class ModernHostEntry extends Activity {
     private void indexGJAssets(ZipFile zip)throws IOException{
         // Index only names of stock textures, not their bytes. No game art
         // is copied into the SDK APK. Frame-atlas names are checked in C++.
-        String[] wanted={"GJ_gradientBG.png","game_bg_01_001.png","square02_001.png","square01_001.png","GJ_square01.png","GJ_square02.png","GJ_button_01.png","GJ_button_02.png","GJ_button_04.png","GJ_button_05.png","GJ_closeBtn_001.png","GJ_checkOn_001.png","GJ_checkOff_001.png"};
+        String[] wanted={"GJ_gradientBG.png","game_bg_01_001.png","square02_001.png","square01_001.png","GJ_square01.png","GJ_square02.png","GJ_button_01.png","GJ_button_02.png","GJ_button_04.png","GJ_button_05.png","GJ_closeBtn_001.png","GJ_checkOn_001.png","GJ_checkOff_001.png","GJ_plainBtn_001.png","GJ_arrow_03_001.png","GJ_downloadsIcon_001.png","GJ_infoIcon_001.png","GJ_optionsBtn_001.png","GJ_updateBtn_001.png"};
         int count=0;
         try(PrintWriter out=new PrintWriter(new File(getFilesDir(),"modern-gj-assets.txt"),"UTF-8")){
             for(String name:wanted){
