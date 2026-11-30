@@ -340,6 +340,7 @@ static int motion(void* layer,Size win){
             if(fadeAction==1){
                 closePanel(layer);
                 rc=openPanel(layer,win)?2:-3;
+                if(rc<0){a.remove(layer,FADE,1);fadeStep=0;fadeAction=0;closePanel(layer);return rc;}
                 if(panelMenu)a.enable(panelMenu,0);
             }else{closePanel(layer);rc=3;}
             if(fadeAction==2)lockStock(layer);
