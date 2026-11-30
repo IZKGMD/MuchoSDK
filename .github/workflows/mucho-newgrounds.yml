@@ -1,0 +1,26 @@
+name: MuchoNewgrounds API
+on:
+  push:
+    paths:
+      - 'server/mucho-newgrounds/**'
+      - '.github/workflows/mucho-newgrounds.yml'
+  pull_request:
+    paths:
+      - 'server/mucho-newgrounds/**'
+      - '.github/workflows/mucho-newgrounds.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - name: Lint and test resolver
+        run: |
+          find server/mucho-newgrounds -name '*.php' -print0 | xargs -0 -n1 php -l
+          php server/mucho-newgrounds/tests/application/newgrounds-api-contract.php

@@ -14,3 +14,7 @@ The 0.10.2 host defaults to https://muchogdps.space/api/v2/music-library.php (op
 
 ## 0.2.1 touch hotfix
 Physical screenshot confirmed plugin loading and tab drawing on GD 1.81 but taps were swallowed. Audited FLAlertLayer::registerWithTouchDispatcher at 0x19c1d0: priority 0x80000001 (INT_MIN+1), swallow=true. Both plugin menus now use INT_MIN, after confirming their registered touch handler. CCMenu::setHandlerPriority at 0x254396 and registerWithTouchDispatcher at 0x254112 use the CCTouchDelegate subobject at +0xe8. The Custom Songs tab is now to the right of OK. No APK change required: remove old 0.2.0 from launcher Mods, install 0.2.1, enable, and restart guest. Touch behavior must be re-tested physically. No playback changes.
+
+## Newgrounds server source
+
+The production-tested [MuchoNewgrounds API module](../../server/mucho-newgrounds/) is maintained separately from this native plugin. The current client continues to use the compatible music-library.php endpoint.
