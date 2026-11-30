@@ -28,7 +28,7 @@ final class LegacyReport {
     synchronized void record(String state,String detail,boolean terminal) {
         events.append(now()).append(" ").append(state).append(" ")
               .append(LegacyReportFormat.singleLine(detail)).append('\n');
-        String snapshot="Status: "+state+"\nMuchoSDK 0.10.1 Legacy diagnostics\nSession: "+session+
+        String snapshot="Status: "+state+"\nMuchoSDK 0.10.2 Legacy diagnostics\nSession: "+session+
             "\nAndroid API: "+Build.VERSION.SDK_INT+"\nHost ABIs: "+Arrays.toString(Build.SUPPORTED_ABIS)+
             "\nPID: "+android.os.Process.myPid()+"\n\n"+events;
         File target=new File(context.getFilesDir(),NAME);

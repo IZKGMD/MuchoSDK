@@ -9,6 +9,7 @@ import org.json.*;
 /** MuchoCore metadata API. No stock music replacement, playback or download. */
 final class LegacySongApi {
     private static final String SETTINGS="legacy-song-api.txt";
+    static final String DEFAULT_ENDPOINT="https://muchogdps.space/api/v2/music-library.php";
     static final int OK=0,UNCONFIGURED=1,NOT_FOUND=2,UNAVAILABLE=3,INVALID=4;
     static final class Result {
         final int status;final String message;
@@ -25,6 +26,7 @@ final class LegacySongApi {
     }
     static String get(Context c){
         File f=new File(c.getFilesDir(),SETTINGS);
+        if(!f.exists())return DEFAULT_ENDPOINT;
         try(InputStream in=new FileInputStream(f)){
             ByteArrayOutputStream b=new ByteArrayOutputStream();MuchoPackage.copy(in,b,2048);
             return endpoint(new String(b.toByteArray(),StandardCharsets.UTF_8)).toExternalForm();
@@ -32,8 +34,7 @@ final class LegacySongApi {
     }
     static void set(Context c,String value)throws IOException{
         File dst=new File(c.getFilesDir(),SETTINGS);
-        if(value.trim().isEmpty()){if(dst.exists()&&!dst.delete())throw new IOException("Cannot clear API");return;}
-        String url=endpoint(value).toExternalForm();
+        String url=value.trim().isEmpty()?"":endpoint(value).toExternalForm();
         if(url.length()>2048)throw new IOException("API URL too long");
         File tmp=File.createTempFile("song-api-",".tmp",c.getFilesDir());
         try{
@@ -71,11 +72,48 @@ final class LegacySongApi {
         if(title.isEmpty())throw new IOException("Missing song title");
         return new Result(OK,title+(artist.isEmpty()?"":" / "+artist));
     }
+    static String videoId(String value)throws IOException{
+        value=value.trim();
+        if(value.matches("[A-Za-z0-9_-]{11}"))return value;
+        if(value.length()>512)throw new IOException("Invalid YouTube link");
+        try{
+            URI u=new URI(value);
+            if(!"https".equals(u.getScheme())||u.getHost()==null||u.getUserInfo()!=null||u.getPort()!=-1)throw new IOException("Invalid YouTube link");
+            String host=u.getHost().toLowerCase(java.util.Locale.ROOT),path=u.getPath(),id=null;
+            if("youtu.be".equals(host)&&path.matches("/[A-Za-z0-9_-]{11}/?"))id=path.substring(1,12);
+            else if(java.util.Arrays.asList("youtube.com","www.youtube.com","m.youtube.com").contains(host)){
+                if("/watch".equals(path)&&u.getRawQuery()!=null){
+                    for(String part:u.getRawQuery().split("&"))if(part.startsWith("v=")){if(id!=null)throw new IOException("Duplicate video ID");id=part.substring(2);}
+                }else if(path.matches("/(?:shorts|live)/[A-Za-z0-9_-]{11}/?"))id=path.split("/")[2];
+            }
+            if(id==null||!id.matches("[A-Za-z0-9_-]{11}"))throw new IOException("Invalid YouTube link");
+            return id;
+        }catch(URISyntaxException e){throw new IOException("Invalid YouTube link",e);}
+    }
+    static Result parseYoutube(String json,String id)throws Exception{
+        JSONObject track=new JSONObject(json).getJSONObject("track"),source=track.getJSONObject("attribution");
+        if(!"youtube".equals(source.getString("provider"))||!id.equals(source.getString("id"))||
+            !("https://www.youtube.com/watch?v="+id).equals(source.getString("url")))throw new IOException("YouTube attribution mismatch");
+        int local=positive(track,"id");Result r=parse(json,1,local);
+        return new Result(OK,"Custom ID: "+local+" | "+r.message);
+    }
+    static Result lookupYoutube(String server,String value){
+        if(server.isEmpty())return new Result(UNCONFIGURED,"Set music API in launcher");
+        try{
+            String id=videoId(value);
+            return request(new URL(endpoint(server).toExternalForm()+"?op=youtube&id="+id),json->parseYoutube(json,id));
+        }catch(IOException e){return new Result(INVALID,e.getMessage());}
+    }
     static Result lookup(String server,int source,int id){
         if(server.isEmpty())return new Result(UNCONFIGURED,"Set music API in launcher");
+        try{return request(lookupUrl(endpoint(server),source,id),json->parse(json,source,id));}
+        catch(IOException e){return new Result(INVALID,"Invalid API URL or ID");}
+    }
+    private interface Parser{Result parse(String json)throws Exception;}
+    private static Result request(URL url,Parser parser){
         HttpURLConnection c=null;
         try{
-            c=(HttpURLConnection)lookupUrl(endpoint(server),source,id).openConnection();
+            c=(HttpURLConnection)url.openConnection();
             c.setConnectTimeout(6000);c.setReadTimeout(9000);c.setInstanceFollowRedirects(false);c.setUseCaches(false);
             c.setRequestProperty("Accept","application/json");
             int code=c.getResponseCode();
@@ -83,7 +121,7 @@ final class LegacySongApi {
             if(code!=200)return new Result(UNAVAILABLE,"API HTTP "+code);
             ByteArrayOutputStream data=new ByteArrayOutputStream();
             try(InputStream in=c.getInputStream()){MuchoPackage.copy(in,data,65536);}
-            try{return parse(new String(data.toByteArray(),StandardCharsets.UTF_8),source,id);}
+            try{return parser.parse(new String(data.toByteArray(),StandardCharsets.UTF_8));}
             catch(Exception e){return new Result(INVALID,"Invalid song metadata");}
         }catch(IOException e){return new Result(UNAVAILABLE,"API connection failed");}
         finally{if(c!=null)c.disconnect();}

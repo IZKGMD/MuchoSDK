@@ -263,7 +263,7 @@ static int openPanel(void* layer,Size win){
         }
         if(!iconControl(&l,"GJ_updateBtn_001.png","R",456,32,25,refresh))return 0;
     }else if(workspace==3){
-        if(!txt(&l,"MuchoSDK 0.10.1",white,240,201,0.40f,300,0,1))return 0;
+        if(!txt(&l,"MuchoSDK 0.10.2",white,240,201,0.40f,300,0,1))return 0;
         const char* captions[]={"Runtime","Native UI","Mod loader"};
         const char* values[]={"ARM32","Active","ABI 1"};
         for(int i=0;i<3;i++){

@@ -138,9 +138,26 @@ public final class MainActivity extends Activity {
         content.addView(text("GD 1.81 ARM32 plugins",20,fg,true));
         content.addView(action("Configure music API",v->{
             EditText url=new EditText(this);url.setSingleLine(true);url.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
-            url.setHint("https://your-server/api/v2/music-library.php");url.setText(LegacySongApi.get(this));
+            url.setHint(LegacySongApi.DEFAULT_ENDPOINT);url.setText(LegacySongApi.get(this));
             new AlertDialog.Builder(this).setTitle("MuchoCore music API").setMessage("Enter your HTTPS music-library.php endpoint. Empty disables lookup. Restart the legacy game to apply.")
                 .setView(url).setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{try{LegacySongApi.set(this,url.getText().toString());Toast.makeText(this,"API setting saved",Toast.LENGTH_SHORT).show();}catch(IOException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}}).show();
+        }));
+        content.addView(action("Find song by YouTube link",v->{
+            EditText link=new EditText(this);link.setSingleLine(true);link.setHint("https://youtu.be/...");
+            new AlertDialog.Builder(this).setTitle("Find authorized audio").setMessage("Find a recording already approved in the catalog and use its Custom ID inside the game. No audio is extracted from YouTube.")
+                .setView(link).setNegativeButton("Cancel",null).setPositiveButton("Find",(d,w)->{
+                    String value=link.getText().toString(),server=LegacySongApi.get(this);
+                    new Thread(()->{LegacySongApi.Result r=LegacySongApi.lookupYoutube(server,value);
+                        runOnUiThread(()->{if(!isDestroyed())new AlertDialog.Builder(this).setTitle("Music lookup").setMessage(r.message).setPositiveButton("OK",null).show();});
+                    },"mucho-youtube-lookup").start();
+                }).show();
+        }));
+        content.addView(action("Upload audio file (web dashboard)",v->{
+            try{
+                String server=LegacySongApi.get(this);if(server.isEmpty())throw new IOException("Configure music API first");
+                java.net.URL url=new java.net.URL(LegacySongApi.endpoint(server),"/dashboard");
+                startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url.toExternalForm())));
+            }catch(IOException|RuntimeException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}
         }));
         content.addView(action("Import ARM32 .mucho",v->new AlertDialog.Builder(this).setTitle("Trusted native code only")
             .setMessage("ARM32 plugins run with host permissions. Only install trusted packages. Disabled by default; restart the legacy game after enabling.")

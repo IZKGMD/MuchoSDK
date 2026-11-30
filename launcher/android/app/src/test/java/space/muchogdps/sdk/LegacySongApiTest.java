@@ -11,6 +11,14 @@ public class LegacySongApiTest {
         assertEquals("Test Song / Artist",LegacySongApi.parse(data("null"),1,42).message);
         assertEquals(0,LegacySongApi.parse(data("{\"provider\":\"newgrounds\",\"id\":123}"),0,123).status);
     }
+    @Test public void youtubeLookup()throws Exception{
+        String id="AbCdEf123_4";
+        assertEquals(id,LegacySongApi.videoId("https://youtu.be/"+id+"?si=example"));
+        assertEquals(id,LegacySongApi.videoId("https://www.youtube.com/watch?v="+id));
+        String json=data("null").replace("\"source\":null","\"source\":null,\"attribution\":{\"provider\":\"youtube\",\"id\":\""+id+"\",\"url\":\"https://www.youtube.com/watch?v="+id+"\"}");
+        assertTrue(LegacySongApi.parseYoutube(json,id).message.startsWith("Custom ID: 42"));
+    }
+    @Test(expected=java.io.IOException.class) public void rejectYoutubeImpersonation()throws Exception{LegacySongApi.videoId("https://youtube.com.example/watch?v=AbCdEf123_4");}
     @Test(expected=java.io.IOException.class) public void rejectCrossSource()throws Exception{LegacySongApi.parse(data("{\"provider\":\"newgrounds\",\"id\":42}"),1,42);}
     @Test(expected=java.io.IOException.class) public void rejectWrongId()throws Exception{LegacySongApi.parse(data("{\"provider\":\"newgrounds\",\"id\":123}"),0,42);}
     @Test(expected=java.io.IOException.class) public void rejectCleartext()throws Exception{LegacySongApi.endpoint("http://example.org/api/v2/music-library.php");}
