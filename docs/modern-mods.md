@@ -36,3 +36,6 @@ Physical 0.6.2 screenshots exposed overlapping borders and headings on secondary
 
 ## 0.6.4 declutter
 Preserve the approved 0.6.3 skin and layout. Remove redundant side import and runtime actions, duplicate filter button (top tabs already filter), decorative empty-state glyph, duplicate back/cancel buttons, redundant Runtime issues action and empty footer. Contextual sort and clear tools appear only when useful, search width adapts with compile-time spacing checks. Version moved to Runtime, back arrow returns from secondary pages. Keep all local module functions. Device rendering and upgrade signing compatibility remain unverified.
+
+## 0.6.5 native UI motion
+Preserves 0.6.4 visual layout. Independent transparent foreground CCLayerColor above stationary GD gradient; frame-tick animation with steady clock and cubic ease-out / quadratic ease-in. Opening 220 ms, closing 160 ms, page-out 90 ms and page-in 150 ms. Direction-aware pagination/filter changes and short vertical workspace changes; same-page toggles/refresh remain immediate. Native CCMenu is disabled during transitions and stale requests cleared. Scene changes discard stale UI pointers. No new game exports required. Unit tests cover endpoints, direction, clamping and finite scale; device rendering/touch and text input during transitions remain unverified. Previous debug signing key unavailable.

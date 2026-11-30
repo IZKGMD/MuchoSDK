@@ -29,7 +29,7 @@ public final class ModernHostEntry extends Activity {
         Button close=new Button(this);close.setText("Exit host session");close.setOnClickListener(v->{finishAndRemoveTask();android.os.Process.killProcess(android.os.Process.myPid());});l.addView(close);setContentView(l);
         if(gameLoader!=null){status.setText("Previous session is still loaded. Exit host session and relaunch.");return;}
         report=new File(getFilesDir(),"modern-session.txt");
-        try(FileOutputStream f=new FileOutputStream(report)){f.write("MuchoSDK 0.6.4 standalone ARM64\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));}catch(IOException ignored){}
+        try(FileOutputStream f=new FileOutputStream(report)){f.write("MuchoSDK 0.6.5 standalone ARM64\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));}catch(IOException ignored){}
         Thread.UncaughtExceptionHandler old=Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread,error)->{
             record("UNCAUGHT: "+Log.getStackTraceString(error));

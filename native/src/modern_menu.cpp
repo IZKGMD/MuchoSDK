@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <fstream>
 #include <set>
+#include <chrono>
+#include "ui_motion.h"
 #include "modern_mods.h"
 #include "main_menu_layout.h"
 #include "mod_library_layout.h"
@@ -178,13 +180,36 @@ Filter filter=Filter::All;
 bool restartNeeded=false;
 Request request=Request::None;
 void* managerOwner=nullptr;
+void* motionContent=nullptr;
+void* motionMenu=nullptr;
+float motionW=0,motionH=0;
+using MotionClock=std::chrono::steady_clock;
+mucho::motion::Phase motionPhase=mucho::motion::Phase::Idle;
+MotionClock::time_point motionStart;
+Request motionAfter=Request::None;
+int motionDirection=0;
+struct ViewKey{
+    Workspace workspace=Workspace::Library;
+    Filter filter=Filter::All;
+    size_t page=0;
+    bool descending=false;
+    std::string query,selected;
+    bool operator==(const ViewKey& b)const{
+        return workspace==b.workspace&&filter==b.filter&&page==b.page&&descending==b.descending&&query==b.query&&selected==b.selected;
+    }
+};
+ViewKey rendered;
+void resetMotion(){
+    motionContent=nullptr;motionMenu=nullptr;
+    motionPhase=mucho::motion::Phase::Idle;motionAfter=Request::None;motionDirection=0;
+}
 size_t page=0;
 constexpr size_t pageSize=mucho::library_layout::pageSize;
 bool descending=false;
 std::vector<mucho::Mod> visibleMods;
 std::vector<void*> disabledMenus;
 void closeManager(void* layer){
-    searchField=nullptr;
+    resetMotion();searchField=nullptr;
     if(api.byTag(layer,panelTag))api.remove(layer,panelTag,true);
     void* children=api.children(layer);
     if(children){
@@ -441,9 +466,12 @@ bool openStyledManager(void* layer,Size win){
     }
     visibleMods=mucho::library::select(all,filter,query,descending);
     page=mucho::library::clampPage(page,visibleMods.size(),pageSize);
-    auto* panel=skinRoot(win);
-    auto* menu=api.menu();if(!panel||!menu)return false;
-    api.position(menu,0,0);
+    auto* root=skinRoot(win);
+    // Separate moving foreground from the stationary stock background.
+    const unsigned char transparent[]={0,0,0,0};
+    auto* panel=api.colorLayer(transparent,win.w,win.h);
+    auto* menu=api.menu();if(!root||!panel||!menu)return false;
+    api.position(panel,0,0);api.position(menu,0,0);
     float u=std::min(win.w/480.f,win.h/270.f);
     float ox=(win.w-480*u)/2,oy=(win.h-270*u)/2;
     auto R=[&](RGB c,float x,float y,float w,float h,int z=0,bool outer=false){
@@ -541,7 +569,7 @@ bool openStyledManager(void* layer,Size win){
         api.add(panel,input,2,0);
         searchField=input;
     }else if(workspace==Workspace::Runtime){
-        if(!L("MuchoSDK 0.6.4",white,0.40f,240,pageTitleY,300,false,true))return false;
+        if(!L("MuchoSDK 0.6.5",white,0.40f,240,pageTitleY,300,false,true))return false;
         const char* captions[]={"Running","Enabled","Errors"};
         const std::string nums[]={std::to_string(activeCount),std::to_string(enabledCount),std::to_string(errorCount)};
         for(int i=0;i<3;i++){
@@ -596,7 +624,11 @@ bool openStyledManager(void* layer,Size win){
         auto* child=api.at(children,i);
         if(exactType(child,api.ccMenuVtable)&&api.enabled(child)){disabledMenus.push_back(child);api.setEnabled(child,false);}
     }}
-    api.add(layer,panel,200,panelTag);managerOwner=layer;log("MOD_MANAGER_FRAMED_GJ_OPENED");return true;
+    api.add(root,panel,1,0);
+    api.add(layer,root,200,panelTag);
+    managerOwner=layer;motionContent=panel;motionMenu=menu;motionW=win.w;motionH=win.h;
+    rendered={workspace,filter,page,descending,query,selectedModule};
+    log("MOD_MANAGER_FRAMED_GJ_OPENED");return true;
 }
 bool openManager(void* layer,Size win){
     if(styleReady&&skinReady&&openStyledManager(layer,win))return true;
@@ -606,12 +638,84 @@ bool openManager(void* layer,Size win){
     if(popup)api.show(popup);
     return popup!=nullptr;
 }
+void applyMotion(mucho::motion::Pose pose){
+    if(!motionContent)return;
+    // CCLayerColor ignores its anchor for positioning; compensate around
+    // the center so scale is symmetric instead of moving the bottom-left.
+    api.scale(motionContent,pose.scale);
+    const float u=std::min(motionW/480.f,motionH/270.f);
+    api.position(motionContent,(1-pose.scale)*motionW/2+pose.x*u,
+                                (1-pose.scale)*motionH/2+pose.y*u);
+}
+void startMotion(mucho::motion::Phase phase,int direction,Request after=Request::None){
+    if(!motionContent||!motionMenu)return;
+    motionPhase=phase;motionStart=MotionClock::now();motionAfter=after;motionDirection=direction;
+    api.setEnabled(motionMenu,false);
+    applyMotion(mucho::motion::sample(phase,0,direction));
+}
+bool rebuildManager(void* layer,void* director){
+    if(managerOwner==layer)closeManager(layer);
+    if(!openManager(layer,api.size(director))){log("MOD_MANAGER_BUILD_FAILED");return false;}
+    return managerOwner==layer&&motionContent&&motionMenu;
+}
+bool handleManagerMotion(void* layer,void* director){
+    using P=mucho::motion::Phase;
+    if(managerOwner!=layer){
+        resetMotion();managerOwner=nullptr;searchField=nullptr;disabledMenus.clear();
+    }else if(!api.byTag(layer,panelTag)){
+        closeManager(layer);
+    }
+    if(motionPhase!=P::Idle){
+        // No requests queued by touches while animating. Do not carry a
+        // stale click across replacement of the native Cocos nodes.
+        request=Request::None;
+        double elapsed=std::chrono::duration<double>(MotionClock::now()-motionStart).count();
+        applyMotion(mucho::motion::sample(motionPhase,elapsed,motionDirection));
+        if(elapsed<mucho::motion::duration(motionPhase))return true;
+        auto phase=motionPhase;auto after=motionAfter;int dir=motionDirection;
+        motionPhase=P::Idle;motionAfter=Request::None;
+        if(phase==P::Exit){
+            closeManager(layer);log("MOD_MANAGER_ANIMATION_CLOSED");return true;
+        }
+        if(phase==P::PageOut&&after==Request::Refresh){
+            if(rebuildManager(layer,director))startMotion(P::PageIn,dir);
+            return true;
+        }
+        applyMotion({1.f,0.f,0.f});
+        if(motionMenu)api.setEnabled(motionMenu,true);
+        return true;
+    }
+    if(request==Request::None)return false;
+    auto action=request;request=Request::None;
+    if(action==Request::Close){
+        if(managerOwner==layer&&motionContent&&motionMenu)startMotion(P::Exit,0);
+        else if(managerOwner==layer)closeManager(layer);
+        return true;
+    }
+    if(action==Request::Refresh&&managerOwner==layer&&motionContent&&motionMenu){
+        ViewKey next{workspace,filter,page,descending,query,selectedModule};
+        if(!(next==rendered)){
+            int dir=0;
+            if(next.workspace==rendered.workspace&&next.filter==rendered.filter&&next.page!=rendered.page)
+                dir=next.page>rendered.page?1:-1;
+            else if(next.workspace==rendered.workspace&&next.filter!=rendered.filter)
+                dir=static_cast<int>(next.filter)>static_cast<int>(rendered.filter)?1:-1;
+            // Focused search uses a short vertical transition like details.
+            startMotion(P::PageOut,dir,Request::Refresh);return true;
+        }
+        // Toggle/refresh on the same page stays instant and does not animate
+        // the full window for every checkbox.
+        rebuildManager(layer,director);return true;
+    }
+    if(rebuildManager(layer,director))startMotion(P::Enter,0);
+    return true;
+}
 void opened(void*,void*){
 
     if(managerReady){request=Request::Open;page=0;filter=Filter::All;workspace=Workspace::Library;selectedModule.clear();query.clear();return;}
 
     log("NATIVE_MENU_CLICKED");
-    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Independent ARM64 host\nNative Cocos2d interface\nGD 2.209 | Preview 0.6.4\nManager symbols unavailable"),"Close",nullptr);
+    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Independent ARM64 host\nNative Cocos2d interface\nGD 2.209 | Preview 0.6.5\nManager symbols unavailable"),"Close",nullptr);
     if(popup){api.show(popup);log("NATIVE_MENU_OPENED");}
 }
 
@@ -733,23 +837,15 @@ void tick(){
     }
     void* director=api.director();if(!director)return;
     void* scene=nullptr;memcpy(&scene,static_cast<char*>(director)+runningSceneOffset,sizeof(scene));
-    if(!exactType(scene,api.sceneVtable))return;
+    if(!exactType(scene,api.sceneVtable)){
+        resetMotion();managerOwner=nullptr;searchField=nullptr;disabledMenus.clear();request=Request::None;return;
+    }
     void* children=api.children(scene);if(!children)return;
     unsigned n=api.count(children);if(n>256)return;
     for(unsigned i=0;i<n;++i){
         void* layer=api.at(children,i);
         if(!exactType(layer,api.menuVtable))continue;
-        if(managerReady){
-            if(managerOwner!=layer){managerOwner=nullptr;searchField=nullptr;disabledMenus.clear();}
-            if(request!=Request::None){
-                auto action=request;request=Request::None;
-                if(managerOwner==layer)closeManager(layer);
-                if(action!=Request::Close){
-                    if(!openManager(layer,api.size(director)))log("MOD_MANAGER_BUILD_FAILED");
-                }
-                return;
-            }
-        }
+        if(managerReady&&handleManagerMotion(layer,director))return;
         if(mainButtonPresent(layer)){
             if(managerReady)mucho::load_enabled(log);
             return;
@@ -777,6 +873,8 @@ void tick(){
         api.add(layer,menu,100,tag);
         log("NATIVE_MENU_ATTACHED");return;
     }
+    // A scene without a MenuLayer must never retain pointers into old UI.
+    resetMotion();managerOwner=nullptr;searchField=nullptr;disabledMenus.clear();request=Request::None;
 }
 }
 extern "C" JNIEXPORT void JNICALL Java_space_muchogdps_modern_ModernBridge_nativeTick(JNIEnv* env,jclass,jstring sha,jstring path,jstring mods){
