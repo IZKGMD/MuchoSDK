@@ -251,23 +251,24 @@ void* firstSlice(const char* const* names,size_t count){
     return nullptr;
 }
 bool eq(RGB a,RGB b){return a.r==b.r&&a.g==b.g&&a.b==b.b;}
-// Original GD nine-slice textures. Tint is multiplicative, so use lighter
-// lavender modulation on the baked shading instead of crushing it to #21192e.
-RGB panelTint(RGB c){
-    if(eq(c,cardA))return {147,126,179};
-    if(eq(c,accent))return {224,194,255};
-    if(eq(c,selected))return {186,156,238};
-    if(eq(c,frame))return {120,104,151};
-    return {105,92,132};
-}
+// These assets were visually checked in the exact installed GD 2.209 APK.
+// GJ_square01 is brown, GJ_square04 is purple, square02b_001 is white.
 void* skinPanel(void* parent,RGB c,float x,float y,float w,float h,int z=0,bool outer=false){
     if(w<=0||h<=0)return nullptr;
-    const char* names[]={"square02b_001.png","square02_001.png","square01_001.png","GJ_square01.png","GJ_square02.png"};
-    const char* outerNames[]={"GJ_square01.png","GJ_square02.png","square01_001.png","square02_001.png"};
-    auto* node=outer?firstSlice(outerNames,4):firstSlice(names,5);
-    if(!node)return nullptr;
+    void* node=nullptr;
+    RGB tint=c;
+    if(outer){
+        node=originalSlice("GJ_square04.png");
+        if(node)tint={207,196,239};
+    }
+    if(!node){
+        node=originalSlice("square02b_001.png");
+        if(!node)node=originalSlice("square02b_small.png");
+        if(!node)return nullptr;
+        tint=c;
+    }
     api.sliceSize(node,Size(w,h));
-    auto tint=panelTint(c);const unsigned char rgb[]={tint.r,tint.g,tint.b};
+    const unsigned char rgb[]={tint.r,tint.g,tint.b};
     api.sliceColor(node,rgb);
     api.position(node,x+w/2,y+h/2);
     if(parent)api.add(parent,node,z,0);
@@ -286,7 +287,7 @@ void* skinRoot(Size win){
         const auto& sz=api.contentSize(bg);
         if(sz.w>0&&sz.h>0&&std::isfinite(sz.w)&&std::isfinite(sz.h)){
             api.setScaleX(bg,win.w/sz.w);api.setScaleY(bg,win.h/sz.h);
-            const unsigned char tint[]={112,88,155};api.spriteColor(bg,tint);
+            const unsigned char tint[]={64,48,87};api.spriteColor(bg,tint);
             api.position(bg,win.w/2,win.h/2);api.add(panel,bg,0,0);
             return panel;
         }
@@ -311,10 +312,10 @@ void* buttonFace(RGB bg,RGB fg,const std::string& text,float w,float h,float sca
     auto* node=firstSlice(names,4);
     if(!node)return nullptr;
     api.sliceSize(node,Size(w,h));
-    const unsigned char tint[]={static_cast<unsigned char>(primary?225:160),static_cast<unsigned char>(primary?195:145),static_cast<unsigned char>(primary?255:194)};
+    const unsigned char tint[]={static_cast<unsigned char>(primary?165:83),static_cast<unsigned char>(primary?145:76),static_cast<unsigned char>(primary?218:114)};
     api.sliceColor(node,tint);
     // White text survives the original texture's baked shading.
-    if(!labelAt(node,text,fg.r<80?white:fg,scale,w/2,h/2,w-6,false,true))return nullptr;
+    if(!text.empty()&&!labelAt(node,text,fg.r<80?white:fg,scale,w/2,h/2,w-8,false,true))return nullptr;
     return node;
 }
 bool styledButton(void* menu,void* layer,const std::string& text,RGB bg,RGB fg,float x,float y,float w,float h,float scale,Click click){
@@ -368,6 +369,15 @@ bool nativeAction(void* menu,void* layer,const char* texture,float x,float y,flo
     if(!std::isfinite(sz.w)||!std::isfinite(sz.h)||sz.w<=0||sz.h<=0)return false;
     api.scale(sprite,width/std::max(sz.w,sz.h));
     auto* item=api.extraItem(sprite,nullptr,layer,{click,0});
+    if(!item)return false;
+    api.position(item,x,y);api.menuAdd(menu,item);return true;
+}
+bool iconTab(void* menu,void* layer,const std::string& text,const char* icon,bool current,float x,float y,float w,float h,float u,Click click){
+    auto* face=buttonFace(current?selected:inactive,white,"",w,h,0.3f*u);
+    if(!face)return false;
+    bool hasIcon=nativeIcon(face,icon,12*u,h/2,12*u);
+    if(!labelAt(face,text,current?white:muted,0.32f*u,hasIcon?16*u+w/2-8*u:w/2,h/2,w-(hasIcon?24:8)*u,false,true))return false;
+    auto* item=api.extraItem(face,nullptr,layer,{click,0});
     if(!item)return false;
     api.position(item,x,y);api.menuAdd(menu,item);return true;
 }
@@ -437,52 +447,57 @@ bool openStyledManager(void* layer,Size win){
     // All painted surfaces are locally loaded stock nine-slice textures.
     if(!R(frame,frameX,frameY,frameW,frameH,0,true)
        ||!R(listBG,innerX,innerY,innerW,innerH,1)
-       ||!L("MuchoSDK",white,0.66f,240,258,250,false,true)
-       ||!L("0.6.0 / ARM64",muted,0.39f,436,258,77))return false;
+       ||!R(frame,frameX+5,219,frameW-10,28,1)
+       ||!L("MuchoSDK",white,0.48f,240,258,220,false,true)
+       ||!L("0.6.1 / ARM64",muted,0.35f,436,258,77))return false;
     if(!(A("GJ_arrow_03_001.png",27,246,28,closeClick)||C("GJ_arrow_03_001.png","<",27,246,28,closeClick)))return false;
     const bool library=workspace==Workspace::Library||workspace==Workspace::Search||workspace==Workspace::Detail;
-    auto tab=[&](const std::string& title,bool current,float x,Click cb){
-        return B(title,current?selected:inactive,current?white:muted,x,tabY,77,28,0.43f,cb);
+    auto tab=[&](const std::string& title,const char* icon,bool current,float x,Click cb){
+        return iconTab(menu,layer,title,icon,current,ox+x*u,oy+tabY*u,90*u,24*u,u,cb);
     };
-    if(!tab("Installed",library&&filter==Filter::All,119,allClick)
-       ||!tab("Enabled",library&&filter==Filter::Enabled,199,enabledClick)
-       ||!tab("Issues",library&&filter==Filter::Issues,279,issuesClick)
-       ||!tab("Runtime",workspace==Workspace::Runtime,359,runtimeClick))return false;
-    if(!C("GJ_downloadsIcon_001.png","+",30,103,29,importHelp)
-       ||!C("GJ_infoIcon_001.png","?",30,64,29,guideClick)
-       ||!C("GJ_optionsBtn_001.png","SDK",30,25,29,runtimeClick)
-       ||!C("GJ_updateBtn_001.png","R",450,25,29,reloadClick))return false;
+    if(!tab("Installed","GJ_downloadsIcon_001.png",library&&filter==Filter::All,100.5f,allClick)
+       ||!tab("Enabled","GJ_checkOn_001.png",library&&filter==Filter::Enabled,193.5f,enabledClick)
+       ||!tab("Issues","GJ_infoIcon_001.png",library&&filter==Filter::Issues,286.5f,issuesClick)
+       ||!tab("Runtime","GJ_optionsBtn_001.png",workspace==Workspace::Runtime,379.5f,runtimeClick))return false;
+    if(!(A("GJ_importBtn_001.png",24,102,25,importHelp)||C("GJ_downloadsIcon_001.png","+",24,102,25,importHelp))
+       ||!(A("GJ_infoBtn_001.png",24,65,25,guideClick)||C("GJ_infoIcon_001.png","?",24,65,25,guideClick))
+       ||!A("GJ_optionsBtn_001.png",24,28,25,runtimeClick)
+       ||!A("GJ_updateBtn_001.png",456,28,25,reloadClick))return false;
     if(workspace==Workspace::Library){
-        if(!R(cardB,innerX,toolbarY,innerW,toolbarH,1))return false;
+        if(!R(cardB,innerX+3,toolbarY,innerW-6,toolbarH,1))return false;
         if(searchReady){
-            if(!B(query.empty()?"Search Mods":query,inactive,white,177,toolbarY+12,179,21,0.43f,searchClick))return false;
-        }else if(!L(std::to_string(visibleMods.size())+" modules",white,0.49f,innerX+9,toolbarY+12,170,true))return false;
-        if(!B(descending?"Z-A":"A-Z",inactive,white,296,toolbarY+12,43,21,0.40f,sortClick)
-           ||!(A("GJ_filterIcon_001.png",339,toolbarY+12,19,cycleFilter)||B("Filter",inactive,white,339,toolbarY+12,37,21,0.34f,cycleFilter))
-           ||!(A("GJ_deleteIcon_001.png",378,toolbarY+12,19,clearSearch)||B("Clear",inactive,white,378,toolbarY+12,37,21,0.34f,clearSearch)))return false;
+            if(!B(query.empty()?"Search mods":query,inactive,white,181,toolbarY+13,230,20,0.30f,searchClick))return false;
+        }else if(!L(std::to_string(visibleMods.size())+" modules",white,0.44f,innerX+9,toolbarY+13,210,true))return false;
+        if(!(A("GJ_sortIcon_001.png",320,toolbarY+13,16,sortClick)||B(descending?"Z-A":"A-Z",inactive,white,320,toolbarY+13,33,19,0.32f,sortClick))
+           ||!(A("GJ_filterIcon_001.png",359,toolbarY+13,16,cycleFilter)||B("Filter",inactive,white,359,toolbarY+13,32,19,0.30f,cycleFilter))
+           ||!(A("GJ_deleteIcon_001.png",398,toolbarY+13,16,clearSearch)||B("Clear",inactive,white,398,toolbarY+13,32,19,0.30f,clearSearch)))return false;
         if(visibleMods.empty()){
-            if(!L(!query.empty()?"No matching mods":filter==Filter::All?"No mods installed":filter==Filter::Enabled?"No enabled mods":"No issues found",white,0.65f,240,128,300,false,true)
-               ||!L(!query.empty()?"Try another name or clear the search.":filter==Filter::All?"Import a local module in the launcher.":"Choose Installed to view your library.",muted,0.48f,240,106,300)
-               ||!B(!query.empty()?"Clear search":filter==Filter::All?"How to install":"Show all",selected,white,240,78,124,26,0.44f,!query.empty()?clearSearch:filter==Filter::All?importHelp:allClick))return false;
+            if(!I("GJ_downloadsIcon_001.png",240,150,25))L("M",accent,0.46f,240,150,25,false,true);
+            if(!L(!query.empty()?"No matching mods":filter==Filter::All?"Your library is empty":filter==Filter::Enabled?"No enabled mods":"No issues found",white,0.44f,240,123,300,false,true)
+               ||!L(!query.empty()?"Try another name or clear the search.":filter==Filter::All?"Import a local module in the launcher.":"Choose Installed to view your library.",muted,0.51f,240,106,310)
+               ||!B(!query.empty()?"Clear search":filter==Filter::All?"Install guide":"Show all",selected,white,240,78,108,22,0.33f,!query.empty()?clearSearch:filter==Filter::All?importHelp:allClick))return false;
         }
         for(size_t i=0;i<pageSize&&page*pageSize+i<visibleMods.size();++i){
             const auto& m=visibleMods[page*pageSize+i];
             float y=rowY(i);
             std::string name=m.name.substr(0,m.name.size()-3);
-            if(!R(i%2?cardB:cardA,innerX,y,innerW,rowH,1)
-               ||!L(name,white,0.49f,innerX+33,y+17,204,true,true)
-               ||!L(runtimeState(m),runtimeColor(m),0.40f,innerX+33,y+7,203,true)
-               ||!B("View",inactive,white,365,y+rowH/2,49,21,0.40f,detailSlots[i])
-               ||!(A(m.enabled?"GJ_checkOn_001.png":"GJ_checkOff_001.png",326,y+rowH/2,20,slots[i])
-                    ||B(m.enabled?"On":"Off",m.enabled?selected:inactive,white,326,y+rowH/2,28,20,0.37f,slots[i])))return false;
+            if(!R(i%2?cardB:cardA,innerX+3,y,innerW-6,rowH-1,1)
+               ||!L(name,white,0.40f,innerX+35,y+17,220,true,true)
+               ||!L(runtimeState(m),runtimeColor(m),0.43f,innerX+35,y+7,218,true)
+               ||!B("View",inactive,white,388,y+rowH/2,49,20,0.32f,detailSlots[i])
+               ||!(A(m.enabled?"GJ_checkOn_001.png":"GJ_checkOff_001.png",347,y+rowH/2,18,slots[i])
+                    ||B(m.enabled?"On":"Off",m.enabled?selected:inactive,white,347,y+rowH/2,28,20,0.32f,slots[i])))return false;
             if(!I("GJ_downloadsIcon_001.png",innerX+15,y+rowH/2,18)
                &&!L("M",accent,0.44f,innerX+15,y+rowH/2,18,false,true))return false;
         }
         size_t pages=std::max<size_t>(1,(visibleMods.size()+pageSize-1)/pageSize);
-        if(!R(frame,frameX+25,footerY,frameW-50,footerH,1,true)
-           ||!B("<",inactive,white,128,footerY+footerH/2,36,20,0.48f,prevClick)
-           ||!L(std::to_string(page+1)+" / "+std::to_string(pages),white,0.49f,240,footerY+footerH/2,70)
-           ||!B(">",inactive,white,352,footerY+footerH/2,36,20,0.48f,nextClick))return false;
+        if(!R(frame,innerX,footerY,innerW,footerH,1)
+           ||!L(std::to_string(visibleMods.size())+" mods / "+std::to_string(activeCount)+" active",muted,0.43f,innerX+9,footerY+footerH/2,164,true))return false;
+        if(pages>1){
+            if(!B("<",inactive,white,309,footerY+footerH/2,26,17,0.33f,prevClick)
+               ||!L(std::to_string(page+1)+" / "+std::to_string(pages),white,0.42f,351,footerY+footerH/2,55)
+               ||!B(">",inactive,white,394,footerY+footerH/2,26,17,0.33f,nextClick))return false;
+        }
     }else if(workspace==Workspace::Search){
         if(!searchReady)return false;
         if(!L("Search local mods",white,0.70f,240,188,300,false,true)
@@ -566,7 +581,7 @@ void opened(void*,void*){
     if(managerReady){request=Request::Open;page=0;filter=Filter::All;workspace=Workspace::Library;selectedModule.clear();query.clear();return;}
 
     log("NATIVE_MENU_CLICKED");
-    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Independent ARM64 host\nNative Cocos2d interface\nGD 2.209 | Preview 0.6.0\nManager symbols unavailable"),"Close",nullptr);
+    auto* popup=api.alert(nullptr,"MuchoSDK",std::string("Independent ARM64 host\nNative Cocos2d interface\nGD 2.209 | Preview 0.6.1\nManager symbols unavailable"),"Close",nullptr);
     if(popup){api.show(popup);log("NATIVE_MENU_OPENED");}
 }
 
