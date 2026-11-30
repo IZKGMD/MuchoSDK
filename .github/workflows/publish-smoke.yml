@@ -1,0 +1,19 @@
+name: Publish Smoke Test package
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify original archive and upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo 'fe532bd4a69a0c90a1a30b0d9378940dbe166d6c1cab5db6967a6485f86c4f2d  mods/mucho-smoke-1.0.0.mucho' | sha256sum -c -
+          gh release upload v0.7.0-standalone mods/mucho-smoke-1.0.0.mucho
